@@ -1,8 +1,8 @@
-/* Trocken-Quest – Offline-Hilfe
+/* Insel-Quest – Offline-Hilfe und Mitteilungen
  * Die Seite selbst: zuerst aus dem Netz (immer die neuste Version), ohne Netz aus dem Zwischenspeicher.
  * Schriften und Symbole: aus dem Zwischenspeicher. Der gemeinsame Speicher (Supabase) wird nie zwischengespeichert.
  */
-const CACHE = 'tq-c012a71fdb';
+const CACHE = 'tq-a329164175';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -31,4 +31,21 @@ self.addEventListener('fetch', (e) => {
     if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
     return res;
   })));
+});
+
+// Mitteilung anzeigen: nur ein kurzer, neutraler Satz, dazu das App-Symbol
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: e.data ? e.data.text() : '' }; }
+  const title = d.title || 'Neue Erinnerung';
+  e.waitUntil(self.registration.showNotification(title, { icon: 'icon-192.png', badge: 'icon-192.png', tag: d.tag || 'erinnerung', data: { view: d.view || 'heute' } }));
+});
+// Antippen: App öffnen (oder nach vorne holen) und die passende Ansicht zeigen
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const view = (e.notification.data && e.notification.data.view) || 'heute';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) { c.postMessage({ go: view }); return c.focus(); } }
+    return self.clients.openWindow('./#' + view);
+  }));
 });

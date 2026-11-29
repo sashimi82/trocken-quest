@@ -123,6 +123,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- ---------- Rechte ----------
+revoke all on function public.my_family(), public.is_parent() from public, anon;
+grant execute on function public.my_family(), public.is_parent() to authenticated;
 revoke all on function public.new_code() from public, anon, authenticated;
 revoke all on function public.create_family(text) from public, anon;
 revoke all on function public.join_family(text, text) from public, anon;

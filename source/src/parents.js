@@ -1,4 +1,4 @@
-/* Trocken-Quest – Eltern-Ansicht */
+/* Insel-Quest – Eltern-Ansicht */
 (function () {
   'use strict';
   const App = window.TQ, E = window.Engine, P = window.PHYSIO, S = window.TQStore;
@@ -89,11 +89,56 @@
   };
 
   /* ---------- Übersicht ---------- */
+  /* ---------- Mitteilungen ---------- */
+  const SEND = [['eintragen', 'note', 'Hast du alles eingetragen?'], ['trinken', 'drop', 'Trinken nicht vergessen'], ['scan', 'scan', 'Kurze Pause machen und aufs WC'],
+    ['training', 'training', 'Zeit fürs Training'], ['abend', 'moon', 'Abendroutine nicht vergessen'], ['morgen', 'sun', 'Guten Morgen! Bitte kurz eintragen']];
+  const isLiveParent = () => App.store.kind === 'supabase' && App.store.role && App.store.role() === 'eltern';
+  function loadPushInfo(force) {
+    if (!isLiveParent() || (App.ui.pushInfo && !force) || App.ui.pushLoading) return;
+    App.ui.pushLoading = true;
+    Promise.all([App.store.rpc('push_devices').catch(() => null), App.store.pushLog().catch(() => null)]).then(([dev, log]) => {
+      App.ui.pushInfo = { devices: dev || [], log: log || [] }; App.ui.pushLoading = false;
+      if (App.view === 'eltern') App.render();
+    });
+  }
+  function kidPushOn() { const i = App.ui.pushInfo; return i ? i.devices.some((d) => d.role === 'kind') : null; }
+  function sendPanel() {
+    if (App.isKidDevice()) return '';
+    const live = isLiveParent();
+    if (live) loadPushInfo();
+    const info = App.ui.pushInfo, on = kidPushOn();
+    const last = info && info.log[0];
+    let h = '<div class="sec-h">Erinnerung an ' + esc(App.st.settings.heroName) + ' senden</div><section class="blk stack">' +
+      '<p class="small muted">' + (live ? 'Kommt sofort als Mitteilung auf das iPhone des Kindes.' : 'In der Demo werden keine Mitteilungen verschickt.') + '</p>';
+    if (live && on === false) h += '<div class="banner violet small">' + icon('lock', 18) + '<div>Auf dem iPhone des Kindes sind Mitteilungen noch nicht eingeschaltet. Dort erscheint in «Heute» oben der Knopf «Erinnerungen einschalten».</div></div>';
+    h += '<div class="stack" style="gap:8px">' + SEND.map((x) => '<button class="btn send-btn" data-act="push-send" data-kind="' + x[0] + '"' + (App.ui.pushSending ? ' disabled' : '') + '>' + icon(x[1], 18) + '<span>' + esc(x[2]) + '</span></button>').join('') + '</div>' +
+      '<div class="field"><label for="push-text">Eigene Nachricht</label><div class="row" style="gap:8px"><input class="input grow" id="push-text" maxlength="140" placeholder="z. B. Super gemacht heute!"><button class="btn teal" data-act="push-send" data-kind="eigene"' + (App.ui.pushSending ? ' disabled' : '') + '>Senden</button></div></div>' +
+      (last ? '<p class="tiny dim">Zuletzt gesendet: ' + fmtDay(E.dayKey(new Date(last.created_at))) + ' ' + fmtTime(last.created_at) + ' · «' + esc(last.text) + '» (von ' + esc(roleName(last.by) || last.by || 'Eltern') + ')</p>' : '') +
+      '</section>';
+    return h;
+  }
+  function remindersSection() {
+    const r = App.st.settings.reminders;
+    const row = (k, t, sub) => '<div class="row between" style="gap:10px"><div class="grow"><div class="h3">' + t + '</div><div class="tiny muted">' + sub + '</div></div>' +
+      '<input class="input rem-time" type="time" data-rem="' + k + '" value="' + esc(r[k].time) + '" aria-label="Zeit ' + esc(t) + '">' + sw(r[k].on, 'rem-on', { k }, t) + '</div>';
+    const on = kidPushOn();
+    if (isLiveParent()) loadPushInfo();
+    return '<div class="sec-h">Erinnerungen</div><section class="blk stack">' +
+      row('trinken', 'Mittags trinken', '«Trinken nicht vergessen»') + row('training', 'Training', '«Zeit fürs Training»') + row('eintragen', 'Abends eintragen', '«Hast du alles eingetragen?»') +
+      '<hr class="sep">' +
+      '<div class="row between" style="gap:10px"><div class="grow"><div class="h3">Nur wenn noch offen</div><div class="tiny muted">Ist es schon erledigt, kommt keine Erinnerung. Sonntag ist Ruhetag fürs Training.</div></div>' + sw(r.onlyOpen, 'rem-flag', { k: 'onlyOpen' }, 'Nur wenn noch offen') + '</div>' +
+      '<div class="row between" style="gap:10px"><div class="grow"><div class="h3">Auch am Wochenende</div><div class="tiny muted">Samstag und Sonntag ebenfalls</div></div>' + sw(r.weekend, 'rem-flag', { k: 'weekend' }, 'Auch am Wochenende') + '</div>' +
+      (App.store.kind !== 'supabase' ? '<p class="tiny dim">In der Demo werden keine Mitteilungen verschickt.</p>'
+        : on === true ? '<div class="banner teal small">' + icon('check', 18) + '<div>Mitteilungen sind auf dem iPhone des Kindes eingeschaltet.</div></div>'
+        : on === false ? '<div class="banner violet small">' + icon('lock', 18) + '<div>Auf dem iPhone des Kindes sind Mitteilungen noch nicht eingeschaltet.</div></div>' : '') +
+      '<p class="tiny dim">Die Mitteilungen sind bewusst neutral formuliert. Unter jeder Mitteilung zeigt das iPhone zusätzlich den Namen der App.</p></section>';
+  }
+
   function overview() {
     const st = App.st, s = st.settings, ch = st.challenge;
     const expected = Math.round(ch.goalXp * Math.min(1, ch.dayNo / ch.totalDays));
     const ahead = st.xp >= expected * 0.9;
-    let h = '<section class="blk stack"><div class="row between"><div class="h2">Challenge</div><span class="tag ' + (ch.done ? 'ok' : 'lock') + '">Tag ' + Math.min(ch.dayNo, ch.totalDays) + ' von ' + ch.totalDays + '</span></div>' +
+    let h = sendPanel() + '<section class="blk stack"><div class="row between"><div class="h2">Challenge</div><span class="tag ' + (ch.done ? 'ok' : 'lock') + '">Tag ' + Math.min(ch.dayNo, ch.totalDays) + ' von ' + ch.totalDays + '</span></div>' +
       '<div class="row between"><span>Level <b>' + st.level + '</b> von ' + ch.goalLevel + ' · ' + st.stageName + '</span><span class="num muted" style="white-space:nowrap">' + st.xp + ' / ' + ch.goalXp + ' ' + st.unit + '</span></div>' +
       '<div class="meter"><i style="width:' + Math.round(ch.pct * 100) + '%"></i></div>' +
       '<p class="small muted">' + (ch.done ? 'Ziel erreicht.' : ahead ? 'Im Plan oder voraus.' : 'Etwas hinter einem gleichmässigen Tempo. Das ist normal und lässt sich aufholen; die Ampel in den Einstellungen zeigt, ob das Ziel fair bleibt.') + '</p></section>';
@@ -149,7 +194,7 @@
   function settingsView() {
     const st = App.st, s = st.settings, unit = st.unit;
     const f = E.fairness(s);
-    let h = '<p class="small muted">Änderungen werden sofort gespeichert und gelten rückwirkend: Die App rechnet alles aus dem Tagebuch neu.</p>';
+    let h = remindersSection() + '<p class="small muted">Änderungen werden sofort gespeichert und gelten rückwirkend: Die App rechnet alles aus dem Tagebuch neu.</p>';
 
     h += '<div class="sec-h">Held</div><section class="blk stack"><div class="row" style="align-items:flex-start">' +
       '<canvas id="hero-preview" style="width:84px;height:84px;flex-shrink:0;image-rendering:pixelated" aria-hidden="true"></canvas>' +
@@ -603,6 +648,21 @@
     rerender();
   };
   A.demo = (d) => Pa.setDemo(d.on === '1');
+  A['push-send'] = async (d) => {
+    if (!isLiveParent()) { App.toast('In der Demo werden keine Mitteilungen verschickt.'); return; }
+    const inp = document.getElementById('push-text');
+    const text = d.kind === 'eigene' ? (inp && inp.value || '').trim() : '';
+    if (d.kind === 'eigene' && !text) { App.toast('Bitte zuerst eine Nachricht schreiben.'); return; }
+    App.ui.pushSending = true; rerender();
+    try {
+      const r = await App.store.fn('push', { action: 'send', kind: d.kind, text });
+      App.toast(r && r.sent ? 'Gesendet' : r && r.devices === 0 ? 'Auf dem iPhone des Kindes sind Mitteilungen noch nicht eingeschaltet.' : 'Konnte nicht zugestellt werden. Bitte später nochmals.');
+      if (r && r.sent && inp) inp.value = '';
+    } catch (e) { App.toast(e && e.status === 0 ? 'Keine Internetverbindung.' : 'Das hat nicht geklappt.'); }
+    App.ui.pushSending = false; loadPushInfo(true); rerender();
+  };
+  A['rem-on'] = (d) => { const r = JSON.parse(JSON.stringify(App.st.settings.reminders)); r[d.k].on = !r[d.k].on; App.saveSettings({ reminders: r }); rerender(); };
+  A['rem-flag'] = (d) => { const r = JSON.parse(JSON.stringify(App.st.settings.reminders)); r[d.k] = !r[d.k]; App.saveSettings({ reminders: r }); rerender(); };
   A['island-extra'] = (d) => {
     const n = +d.min, cur = App.islandExtraMin();
     App.saveSettings({ islandExtra: { day: App.st.today, min: n ? cur + n : 0 } });
@@ -655,6 +715,9 @@
       updQ(t.dataset.qname, { name: t.value.trim() || 'Quest' }); rerender();
     } else if (t.dataset.rtext) {
       updR(t.dataset.rtext, { what: t.value }); rerender();
+    } else if (t.dataset.rem) {
+      if (!/^\d{2}:\d{2}$/.test(t.value)) return;
+      const r = JSON.parse(JSON.stringify(App.st.settings.reminders)); r[t.dataset.rem].time = t.value; App.saveSettings({ reminders: r }); rerender();
     } else if (t.dataset.trnote) {
       App.saveSettings({ training: Object.assign({}, App.st.settings.training, { checkNote: t.value }) });
     }

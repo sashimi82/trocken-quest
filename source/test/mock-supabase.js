@@ -9,7 +9,8 @@ const crypto = require('crypto');
 const [port, sock, pgport, db] = process.argv.slice(2);
 const tokens = {};   // access -> user
 const refresh = {};  // refresh -> user
-let failNext = 0;    // für Tests: so viele Anfragen mit Netzwerkfehler beantworten
+let failNext = 0;
+const fnCalls = [];   // Aufrufe der Edge Function (Mitteilungen)    // für Tests: so viele Anfragen mit Netzwerkfehler beantworten
 
 function sql(user, text) {
   const pre = user
@@ -58,6 +59,7 @@ const server = http.createServer((req, res) => {
     if (failNext > 0 && !url.pathname.startsWith('/__')) { failNext--; req.socket.destroy(); return; }
     if (url.pathname === '/__fail') { failNext = +url.searchParams.get('n'); return send(res, 200, { ok: 1 }); }
     if (url.pathname === '/__expire') { Object.keys(tokens).forEach((k) => delete tokens[k]); return send(res, 200, { ok: 1 }); }
+    if (url.pathname === '/__fncalls') return send(res, 200, fnCalls);
     if (url.pathname === '/__sql') { try { return send(res, 200, { out: sql(null, body.sql) }); } catch (e) { return pgError(res, e); } }
     if (!req.headers.apikey) return send(res, 401, { message: 'No API key found in request' });
     const issue = (user) => {
@@ -79,12 +81,21 @@ const server = http.createServer((req, res) => {
     const auth = (req.headers.authorization || '').replace('Bearer ', '');
     const user = tokens[auth];
     if (!user) return send(res, 401, { message: 'JWT expired', code: 'PGRST301' });
+    if (url.pathname.startsWith('/functions/v1/')) {
+      fnCalls.push({ user, body });
+      const n = +sql(null, 'select count(*) from public.push_subs s join public.members m on m.user_id = s.user_id where m.role = \'kind\';');
+      return send(res, 200, { ok: true, sent: n, devices: n });
+    }
     try {
       const m = /^\/rest\/v1\/(rpc\/)?([a-z_]+)$/.exec(url.pathname);
       if (!m) return send(res, 404, { message: 'not found' });
       const P = url.searchParams;
       if (m[1]) {
         const args = Object.keys(body || {}).map((k) => ident(k) + ' => ' + (body[k] == null ? 'null' : q(body[k]))).join(', ');
+        const isVoid = sql(null, "select bool_or(prorettype = 'void'::regtype) from pg_proc where proname = " + q(m[2]) + ';') === 't';
+        if (isVoid) { sql(user, 'select public.' + ident(m[2]) + '(' + args + ');'); return send(res, 204, null); }
+        const scalar = sql(null, "select bool_or(prorettype in ('text'::regtype, 'int4'::regtype)) from pg_proc where proname = " + q(m[2]) + ';') === 't';
+        if (scalar) { const v = sql(user, 'select to_json(public.' + ident(m[2]) + '(' + args + '));'); return send(res, 200, JSON.parse(v || 'null')); }
         const out = sql(user, 'select coalesce(json_agg(t), \'[]\') from public.' + ident(m[2]) + '(' + args + ') t;');
         return send(res, 200, JSON.parse(out));
       }

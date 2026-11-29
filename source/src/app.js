@@ -1,4 +1,4 @@
-/* Trocken-Quest – App-Gerüst und Kinder-Ansicht */
+/* Insel-Quest – App-Gerüst und Kinder-Ansicht */
 (function () {
   'use strict';
   const E = window.Engine, W = window.World, P = window.PHYSIO, S = window.TQStore;
@@ -146,6 +146,7 @@
     load();
     if (App.store.kind === 'local') App.store.onChange(() => { load(); render(); });
     registerSW();
+    setTimeout(pushCheck, 1500);
     App.view = initialView();
     route();
     if (App.device.demo && !App.device.guideSeen) {
@@ -609,7 +610,7 @@
     if (LIVE && !App.device.demo) return viewSetup();
     return '<main class="scroll" style="padding-block: 28px 32px"><div class="stack">' +
       '<div class="blk" style="padding:0;overflow:hidden"><canvas data-card="hero" data-block="grass" data-px="6" style="width:100%;height:170px;display:block;background:#6FB7EE" aria-hidden="true"></canvas></div>' +
-      '<h1 class="h1">Trocken-Quest</h1>' +
+      '<h1 class="h1">Insel-Quest</h1>' +
       '<p class="muted">Wer benutzt dieses iPhone? Das legt fest, welche Ansicht beim Öffnen kommt. Du kannst es in der Eltern-Ansicht unter «Daten» ändern.</p>' +
       '<button class="btn teal block" data-act="role" data-role="kind">' + icon('user') + ' Kind</button>' +
       '<div class="row"><button class="btn grow" data-act="role" data-role="mama">Mama</button><button class="btn grow" data-act="role" data-role="papa">Papa</button></div>' +
@@ -624,7 +625,7 @@
     const err = u.err ? '<div class="banner violet" role="alert"><div class="small">' + esc(u.err) + '</div></div>' : '';
     let h = '<main class="scroll" style="padding-block: 28px 32px"><div class="stack">' +
       '<div class="blk" style="padding:0;overflow:hidden"><canvas data-card="hero" data-block="grass" data-px="6" style="width:100%;height:150px;display:block;background:#6FB7EE" aria-hidden="true"></canvas></div>' +
-      '<h1 class="h1">Trocken-Quest</h1>';
+      '<h1 class="h1">Insel-Quest</h1>';
     if (u.step === 'choose') {
       h += '<p class="muted">Willkommen! Dieses iPhone wird einmal mit eurer Familie verbunden. Danach sehen alle Geräte dieselben Einträge.</p>' + err +
         '<button class="btn teal block" data-act="setup" data-step="join">' + icon('user') + ' Ich habe einen Code</button>' +
@@ -725,7 +726,7 @@
   }
   function viewHeute() {
     const st = App.st, s = st.settings;
-    let h = '<div class="stack">';
+    let h = '<div class="stack">' + pushCard();
     if (!st.nightToday) {
       h += '<section class="blk night" aria-labelledby="n-h"><div class="h3" id="n-h">Wie war die Nacht?</div>' +
         '<p class="small muted">Egal wie: Deine Punkte bleiben alle.</p><div class="choices">' +
@@ -1007,9 +1008,72 @@
       '</section><button class="btn ghost block" data-act="guide">' + icon('help', 18) + ' So funktioniert das Spiel</button>';
   }
 
+  /* ---------- Mitteilungen (Web Push) ---------- */
+  // Auf dem iPhone nur für Apps auf dem Home-Bildschirm (ab iOS 16.4). Der Server schickt sie zur eingestellten Zeit.
+  const Push = { state: 'unknown', busy: false };
+  App.Push = Push;
+  function pushSupported() {
+    try { return LIVE && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; } catch (e) { return false; }
+  }
+  function b64ToBytes(b) { const p = b.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b.length + 3) % 4); const r = atob(p); return Uint8Array.from(r, (c) => c.charCodeAt(0)); }
+  async function pushRefresh(silent) {
+    if (!pushSupported() || App.device.demo || !App.store.ready || !App.store.ready()) { Push.state = pushSupported() ? 'off' : 'unsupported'; return; }
+    if (Notification.permission === 'denied') { Push.state = 'denied'; return; }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub && Notification.permission === 'granted') sub = await pushSubscribeReg(reg);
+      if (sub) { const j = sub.toJSON(); await App.store.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }); }
+      Push.state = sub ? 'on' : 'off';
+    } catch (e) { if (!silent) throw e; Push.state = Notification.permission === 'granted' ? 'off' : Push.state; }
+  }
+  async function pushSubscribeReg(reg) {
+    const key = await App.store.rpc('push_public_key');
+    if (!key) throw new Error('Der Server ist noch nicht bereit. Bitte in ein paar Minuten nochmals.');
+    return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+  }
+  async function pushEnable() {
+    if (Push.busy) return;
+    if (!pushSupported()) { toast('Mitteilungen gehen nur, wenn die App vom Home-Bildschirm geöffnet wird.'); return; }
+    Push.busy = true;
+    try {
+      // Muss direkt nach dem Antippen kommen, sonst fragt das iPhone nicht
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { Push.state = perm === 'denied' ? 'denied' : 'off'; toast('Mitteilungen wurden nicht erlaubt.'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) || await pushSubscribeReg(reg);
+      const j = sub.toJSON();
+      await App.store.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+      Push.state = 'on';
+      App.store.fn('push', { action: 'test' }).catch(() => {});
+      toast('Mitteilungen sind eingeschaltet');
+    } catch (e) {
+      toast(e && e.message && /Server/.test(e.message) ? e.message : 'Das hat nicht geklappt. Bitte nochmals versuchen.');
+    } finally { Push.busy = false; render(); }
+  }
+  App.pushEnable = pushEnable;
+  // Status prüfen (und ein bestehendes Abo beim Server auffrischen); neu zeichnen nur bei Änderung auf «Heute»
+  function pushCheck() {
+    if (Push.checking) return;
+    Push.checking = true;
+    const before = Push.state;
+    pushRefresh(true).catch(() => {}).then(() => { Push.checking = false; if (Push.state !== before && App.view === 'heute' && !App.ui.sheet && !App.ui.player) render(); });
+  }
+  App.pushCheck = pushCheck;
+  function pushCard() {
+    if (!App.isKidDevice() || !pushSupported() || Push.state === 'on') return '';
+    if (Push.state === 'unknown') { setTimeout(pushCheck, 0); return ''; }
+    if (Push.state === 'denied') return '<section class="blk stack"><div class="h3">Erinnerungen sind ausgeschaltet</div><p class="small muted">Du kannst sie in den iPhone-Einstellungen wieder erlauben: Einstellungen, Mitteilungen, Insel-Quest.</p></section>';
+    return '<section class="blk stack gold"><div class="row" style="gap:12px;align-items:flex-start"><div class="q-ico">' + icon('clock', 22) + '</div><div class="grow stack" style="gap:4px"><div class="h3">Erinnerungen einschalten</div><p class="small muted">' + esc(App.st.settings.heroName) + ' erinnert dich am Mittag ans Trinken und am Nachmittag ans Training. Mama und Papa können dir auch eine Erinnerung schicken.</p></div></div>' +
+      '<button class="btn gold block" data-act="push-on"' + (Push.busy ? ' disabled' : '') + '>' + icon('check', 18) + ' Einschalten</button><p class="tiny dim">Das iPhone fragt einmal, ob die App Mitteilungen schicken darf. Tippe auf «Erlauben».</p></section>';
+  }
+  // Antippen einer Mitteilung: App zeigt die passende Ansicht
+  try { navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.go && VIEWS.indexOf(e.data.go) >= 0 && App.view !== 'start') go(e.data.go); }); } catch (e) { /* ignore */ }
+
   /* ---------- Aktionen ---------- */
   const A = {};
   App.actions = A;
+  A['push-on'] = () => { pushEnable(); };
   A.setup = (d) => { App.ui.setup = { step: d.step }; render(); };
   A['setup-new'] = async (d) => {
     const u = App.ui.setup; if (u.busy) return;

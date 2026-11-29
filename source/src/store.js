@@ -316,6 +316,10 @@
         const { data } = await api('GET', '/rest/v1/members?select=user_id,role,device,created_at&order=created_at.asc');
         return data.map((m) => Object.assign({ me: session && m.user_id === session.user }, m));
       },
+      // Mitteilungen
+      async rpc(name, args) { const { data } = await api('POST', '/rest/v1/rpc/' + name, args || {}); return data; },
+      async fn(name, body) { const { data } = await api('POST', '/functions/v1/' + name, body || {}); return data; },
+      async pushLog() { const { data } = await api('GET', '/rest/v1/push_log?select=kind,text,by,auto,sent,created_at&auto=eq.false&order=created_at.desc&limit=3'); return data; },
       async removeMember(userId) { await api('DELETE', '/rest/v1/members?user_id=eq.' + encodeURIComponent(userId), null, { Prefer: 'return=minimal' }); },
       leave() { clearTimeout(timer); setFamily(null); setSession(null); outbox = []; saveOutbox(); lsDel(K.sig); lsDel(K.meta); cache.reset(); },
       _debug: () => ({ session, family, outbox })

@@ -14,6 +14,11 @@ psql(['-c', 'drop database if exists ' + DB]);
 psql(['-c', 'create database ' + DB]);
 psql(['-d', DB, '-f', path.join(out, '..', 'shim-live.sql')]);
 psql(['-d', DB, '-f', path.resolve(__dirname, '../supabase/schema.sql')]);
+// Mitteilungen: Tabellen und Funktionen (ohne Zeitplan und Erweiterungen, die es lokal nicht gibt)
+{ const ps = fs.readFileSync(path.resolve(__dirname, '../supabase/push.sql'), 'utf8');
+  const local = ps.slice(0, ps.indexOf('-- Zeitplan')).replace(/create extension[^;]*;/g, '');
+  fs.writeFileSync(path.join(out, 'push-local.sql'), local); psql(['-d', DB, '-f', path.join(out, 'push-local.sql')]);
+  psql(['-d', DB, '-c', "update public.push_config set vapid_public = 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U'"]); }
 const db = (q) => psql(['-d', DB, '-c', q]);
 
 const cfg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../config.json'), 'utf8'));
@@ -33,6 +38,15 @@ const check = (name, cond, extra) => { if (cond) ok++; else bad++; console.log((
       catch (e) { await route.abort('failed'); }
     });
     await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+    // Mitteilungen im Testbrowser nachbilden (Datei-Seiten haben keinen Service Worker)
+    await ctx.addInitScript(() => {
+      window.__pushSub = null;
+      const sub = { endpoint: 'https://web.push.apple.com/test-' + Math.random().toString(36).slice(2), toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'BTEST', auth: 'ATEST' } }; } };
+      const reg = { pushManager: { getSubscription: async () => window.__pushSub, subscribe: async () => (window.__pushSub = sub) } };
+      window.PushManager = function () {};
+      window.Notification = { permission: 'default', requestPermission: async () => (window.Notification.permission = 'granted') };
+      Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve(reg), register: async () => reg, addEventListener() {} }, configurable: true });
+    });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(name + ' pageerror: ' + e.message));
     page.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load resource/.test(m.text())) errors.push(name + ' console: ' + m.text()); });
@@ -87,7 +101,6 @@ const check = (name, cond, extra) => { if (cond) ok++; else bad++; console.log((
     await kind.dismiss();
     await kind.sync();
     const nEv = db('select count(*) from public.events');
-    console.log('DEBUG', JSON.stringify(await kind.ev(() => ({ s: TQ.store.status(), o: TQ.store._debug().outbox.slice(0, 1) }))));
     check('Einträge des Kindes auf dem Server', +nEv >= 2, nEv);
     await kind.shot('l05-kind-heute');
 
@@ -124,6 +137,34 @@ const check = (name, cond, extra) => { if (cond) ok++; else bad++; console.log((
     await mama.tap('[data-act="show-codes"]');
     await mama.tap('[data-act="show-members"]');
     await mama.shot('l07-mama-daten');
+
+    // 5b. Mitteilungen: Kind schaltet ein, Eltern senden, Einstellungen
+    await kind.ev(() => TQ.go('heute'));
+    await kind.waitForSelector('[data-act="push-on"]', { timeout: 6000 }).catch(() => {});
+    check('Kind: Karte «Erinnerungen einschalten»', await kind.$('[data-act="push-on"]') != null);
+    await kind.shot('l05b-kind-erinnerungen');
+    await kind.tap('[data-act="push-on"]');
+    await kind.waitForTimeout(800);
+    check('Kind: Gerät angemeldet', db("select count(*) from public.push_subs s join public.members m on m.user_id = s.user_id where m.role = 'kind'") === '1');
+    check('Kind: Karte verschwindet', await kind.$('[data-act="push-on"]') == null);
+    await papa.ev(() => { TQ.ui.pushInfo = null; TQ.go('eltern'); TQ.ui.eltTab = 'uebersicht'; TQ.render(); });
+    await papa.waitForTimeout(800);
+    check('Papa: kein Hinweis «noch nicht eingeschaltet»', !(await papa.textContent('main')).includes('noch nicht eingeschaltet'));
+    await papa.tap('[data-act="push-send"][data-kind="eintragen"]');
+    await papa.waitForTimeout(600);
+    await papa.fill('#push-text', 'Super gemacht heute!');
+    await papa.tap('[data-act="push-send"][data-kind="eigene"]');
+    await papa.waitForTimeout(600);
+    const calls = (await (await fetch('http://127.0.0.1:' + MOCK + '/__fncalls')).json()).filter((c) => c.body.action === 'send');
+    check('Papa: Erinnerungen gesendet', calls.length >= 2 && calls[0].body.kind === 'eintragen' && calls[1].body.text === 'Super gemacht heute!', calls.map((c) => c.body));
+    await papa.shot('l05c-papa-senden');
+    await papa.ev(() => { TQ.ui.eltTab = 'einstellungen'; TQ.render(); });
+    await papa.tap('[data-act="rem-on"][data-k="eintragen"]');
+    await papa.fill('[data-rem="trinken"]', '11:30'); await papa.press('[data-rem="trinken"]', 'Tab');
+    await papa.waitForTimeout(200); await papa.sync();
+    const rem = JSON.parse(db("select data->'reminders' from public.settings"));
+    check('Erinnerungs-Einstellungen gespeichert', rem.eintragen.on === true && rem.trinken.time === '11:30', rem);
+    await papa.shot('l05d-papa-einstellungen');
 
     // 6. Ohne Netz: Eintrag bleibt in der Warteschlange und wird nachgeschickt
     await fetch('http://127.0.0.1:' + MOCK + '/__fail?n=6');

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Trocken-Quest</title>
+<title>Insel-Quest</title>
 <meta name="theme-color" content="#161925">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Trocken-Quest">
+<meta name="apple-mobile-web-app-title" content="Insel-Quest">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -376,6 +376,12 @@ ol.goal li .meter { margin-top: 4px; }
 
 .game-time.paused { opacity: .7; }
 
+/* Mitteilungen */
+.send-btn { justify-content: flex-start; gap: 10px; text-align: left; }
+.send-btn span { flex: 1; }
+.rem-time { width: 104px; flex: none; }
+hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 0; }
+
 </style>
 </head>
 <body>
@@ -454,6 +460,8 @@ ol.goal li .meter { margin-top: 4px; }
     training: { unlock: 'auto', check: null, checkNote: '' },
     // Insel: Spielzeit pro Tag (Minuten) und Schlafenszeit (dann ruht das Spiel)
     islandMinutes: 5,
+    // Mitteilungen (Erinnerungen) an das iPhone des Kindes
+    reminders: { trinken: { on: true, time: '12:00' }, training: { on: true, time: '16:00' }, eintragen: { on: false, time: '19:30' }, onlyOpen: true, weekend: true },
     sleepFrom: '22:00',
     sleepTo: '06:00',
     pinHash: null
@@ -464,6 +472,9 @@ ol.goal li .meter { margin-top: 4px; }
     if (!s) return d;
     const out = Object.assign(d, s);
     out.training = Object.assign({}, DEFAULT_SETTINGS.training, s.training || {});
+    const rd = DEFAULT_SETTINGS.reminders, rs = s.reminders || {};
+    out.reminders = { onlyOpen: rs.onlyOpen !== false, weekend: rs.weekend !== false };
+    ['trinken', 'training', 'eintragen'].forEach((k) => { out.reminders[k] = Object.assign({}, rd[k], rs[k] || {}); });
     if (!Array.isArray(out.quests)) out.quests = d.quests;
     if (!Array.isArray(out.rewards)) out.rewards = d.rewards;
     if (!Array.isArray(out.bettModes) || !out.bettModes.length) out.bettModes = d.bettModes;
@@ -1376,6 +1387,10 @@ ol.goal li .meter { margin-top: 4px; }
         const { data } = await api('GET', '/rest/v1/members?select=user_id,role,device,created_at&order=created_at.asc');
         return data.map((m) => Object.assign({ me: session && m.user_id === session.user }, m));
       },
+      // Mitteilungen
+      async rpc(name, args) { const { data } = await api('POST', '/rest/v1/rpc/' + name, args || {}); return data; },
+      async fn(name, body) { const { data } = await api('POST', '/functions/v1/' + name, body || {}); return data; },
+      async pushLog() { const { data } = await api('GET', '/rest/v1/push_log?select=kind,text,by,auto,sent,created_at&auto=eq.false&order=created_at.desc&limit=3'); return data; },
       async removeMember(userId) { await api('DELETE', '/rest/v1/members?user_id=eq.' + encodeURIComponent(userId), null, { Prefer: 'return=minimal' }); },
       leave() { clearTimeout(timer); setFamily(null); setSession(null); outbox = []; saveOutbox(); lsDel(K.sig); lsDel(K.meta); cache.reset(); },
       _debug: () => ({ session, family, outbox })
@@ -2863,7 +2878,7 @@ ol.goal li .meter { margin-top: 4px; }
 
 </script>
 <script>
-/* Trocken-Quest – App-Gerüst und Kinder-Ansicht */
+/* Insel-Quest – App-Gerüst und Kinder-Ansicht */
 (function () {
   'use strict';
   const E = window.Engine, W = window.World, P = window.PHYSIO, S = window.TQStore;
@@ -3011,6 +3026,7 @@ ol.goal li .meter { margin-top: 4px; }
     load();
     if (App.store.kind === 'local') App.store.onChange(() => { load(); render(); });
     registerSW();
+    setTimeout(pushCheck, 1500);
     App.view = initialView();
     route();
     if (App.device.demo && !App.device.guideSeen) {
@@ -3474,7 +3490,7 @@ ol.goal li .meter { margin-top: 4px; }
     if (LIVE && !App.device.demo) return viewSetup();
     return '<main class="scroll" style="padding-block: 28px 32px"><div class="stack">' +
       '<div class="blk" style="padding:0;overflow:hidden"><canvas data-card="hero" data-block="grass" data-px="6" style="width:100%;height:170px;display:block;background:#6FB7EE" aria-hidden="true"></canvas></div>' +
-      '<h1 class="h1">Trocken-Quest</h1>' +
+      '<h1 class="h1">Insel-Quest</h1>' +
       '<p class="muted">Wer benutzt dieses iPhone? Das legt fest, welche Ansicht beim Öffnen kommt. Du kannst es in der Eltern-Ansicht unter «Daten» ändern.</p>' +
       '<button class="btn teal block" data-act="role" data-role="kind">' + icon('user') + ' Kind</button>' +
       '<div class="row"><button class="btn grow" data-act="role" data-role="mama">Mama</button><button class="btn grow" data-act="role" data-role="papa">Papa</button></div>' +
@@ -3489,7 +3505,7 @@ ol.goal li .meter { margin-top: 4px; }
     const err = u.err ? '<div class="banner violet" role="alert"><div class="small">' + esc(u.err) + '</div></div>' : '';
     let h = '<main class="scroll" style="padding-block: 28px 32px"><div class="stack">' +
       '<div class="blk" style="padding:0;overflow:hidden"><canvas data-card="hero" data-block="grass" data-px="6" style="width:100%;height:150px;display:block;background:#6FB7EE" aria-hidden="true"></canvas></div>' +
-      '<h1 class="h1">Trocken-Quest</h1>';
+      '<h1 class="h1">Insel-Quest</h1>';
     if (u.step === 'choose') {
       h += '<p class="muted">Willkommen! Dieses iPhone wird einmal mit eurer Familie verbunden. Danach sehen alle Geräte dieselben Einträge.</p>' + err +
         '<button class="btn teal block" data-act="setup" data-step="join">' + icon('user') + ' Ich habe einen Code</button>' +
@@ -3590,7 +3606,7 @@ ol.goal li .meter { margin-top: 4px; }
   }
   function viewHeute() {
     const st = App.st, s = st.settings;
-    let h = '<div class="stack">';
+    let h = '<div class="stack">' + pushCard();
     if (!st.nightToday) {
       h += '<section class="blk night" aria-labelledby="n-h"><div class="h3" id="n-h">Wie war die Nacht?</div>' +
         '<p class="small muted">Egal wie: Deine Punkte bleiben alle.</p><div class="choices">' +
@@ -3872,9 +3888,72 @@ ol.goal li .meter { margin-top: 4px; }
       '</section><button class="btn ghost block" data-act="guide">' + icon('help', 18) + ' So funktioniert das Spiel</button>';
   }
 
+  /* ---------- Mitteilungen (Web Push) ---------- */
+  // Auf dem iPhone nur für Apps auf dem Home-Bildschirm (ab iOS 16.4). Der Server schickt sie zur eingestellten Zeit.
+  const Push = { state: 'unknown', busy: false };
+  App.Push = Push;
+  function pushSupported() {
+    try { return LIVE && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; } catch (e) { return false; }
+  }
+  function b64ToBytes(b) { const p = b.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b.length + 3) % 4); const r = atob(p); return Uint8Array.from(r, (c) => c.charCodeAt(0)); }
+  async function pushRefresh(silent) {
+    if (!pushSupported() || App.device.demo || !App.store.ready || !App.store.ready()) { Push.state = pushSupported() ? 'off' : 'unsupported'; return; }
+    if (Notification.permission === 'denied') { Push.state = 'denied'; return; }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub && Notification.permission === 'granted') sub = await pushSubscribeReg(reg);
+      if (sub) { const j = sub.toJSON(); await App.store.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }); }
+      Push.state = sub ? 'on' : 'off';
+    } catch (e) { if (!silent) throw e; Push.state = Notification.permission === 'granted' ? 'off' : Push.state; }
+  }
+  async function pushSubscribeReg(reg) {
+    const key = await App.store.rpc('push_public_key');
+    if (!key) throw new Error('Der Server ist noch nicht bereit. Bitte in ein paar Minuten nochmals.');
+    return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+  }
+  async function pushEnable() {
+    if (Push.busy) return;
+    if (!pushSupported()) { toast('Mitteilungen gehen nur, wenn die App vom Home-Bildschirm geöffnet wird.'); return; }
+    Push.busy = true;
+    try {
+      // Muss direkt nach dem Antippen kommen, sonst fragt das iPhone nicht
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { Push.state = perm === 'denied' ? 'denied' : 'off'; toast('Mitteilungen wurden nicht erlaubt.'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) || await pushSubscribeReg(reg);
+      const j = sub.toJSON();
+      await App.store.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+      Push.state = 'on';
+      App.store.fn('push', { action: 'test' }).catch(() => {});
+      toast('Mitteilungen sind eingeschaltet');
+    } catch (e) {
+      toast(e && e.message && /Server/.test(e.message) ? e.message : 'Das hat nicht geklappt. Bitte nochmals versuchen.');
+    } finally { Push.busy = false; render(); }
+  }
+  App.pushEnable = pushEnable;
+  // Status prüfen (und ein bestehendes Abo beim Server auffrischen); neu zeichnen nur bei Änderung auf «Heute»
+  function pushCheck() {
+    if (Push.checking) return;
+    Push.checking = true;
+    const before = Push.state;
+    pushRefresh(true).catch(() => {}).then(() => { Push.checking = false; if (Push.state !== before && App.view === 'heute' && !App.ui.sheet && !App.ui.player) render(); });
+  }
+  App.pushCheck = pushCheck;
+  function pushCard() {
+    if (!App.isKidDevice() || !pushSupported() || Push.state === 'on') return '';
+    if (Push.state === 'unknown') { setTimeout(pushCheck, 0); return ''; }
+    if (Push.state === 'denied') return '<section class="blk stack"><div class="h3">Erinnerungen sind ausgeschaltet</div><p class="small muted">Du kannst sie in den iPhone-Einstellungen wieder erlauben: Einstellungen, Mitteilungen, Insel-Quest.</p></section>';
+    return '<section class="blk stack gold"><div class="row" style="gap:12px;align-items:flex-start"><div class="q-ico">' + icon('clock', 22) + '</div><div class="grow stack" style="gap:4px"><div class="h3">Erinnerungen einschalten</div><p class="small muted">' + esc(App.st.settings.heroName) + ' erinnert dich am Mittag ans Trinken und am Nachmittag ans Training. Mama und Papa können dir auch eine Erinnerung schicken.</p></div></div>' +
+      '<button class="btn gold block" data-act="push-on"' + (Push.busy ? ' disabled' : '') + '>' + icon('check', 18) + ' Einschalten</button><p class="tiny dim">Das iPhone fragt einmal, ob die App Mitteilungen schicken darf. Tippe auf «Erlauben».</p></section>';
+  }
+  // Antippen einer Mitteilung: App zeigt die passende Ansicht
+  try { navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.go && VIEWS.indexOf(e.data.go) >= 0 && App.view !== 'start') go(e.data.go); }); } catch (e) { /* ignore */ }
+
   /* ---------- Aktionen ---------- */
   const A = {};
   App.actions = A;
+  A['push-on'] = () => { pushEnable(); };
   A.setup = (d) => { App.ui.setup = { step: d.step }; render(); };
   A['setup-new'] = async (d) => {
     const u = App.ui.setup; if (u.busy) return;
@@ -4376,7 +4455,7 @@ ol.goal li .meter { margin-top: 4px; }
 
 </script>
 <script>
-/* Trocken-Quest – Eltern-Ansicht */
+/* Insel-Quest – Eltern-Ansicht */
 (function () {
   'use strict';
   const App = window.TQ, E = window.Engine, P = window.PHYSIO, S = window.TQStore;
@@ -4467,11 +4546,56 @@ ol.goal li .meter { margin-top: 4px; }
   };
 
   /* ---------- Übersicht ---------- */
+  /* ---------- Mitteilungen ---------- */
+  const SEND = [['eintragen', 'note', 'Hast du alles eingetragen?'], ['trinken', 'drop', 'Trinken nicht vergessen'], ['scan', 'scan', 'Kurze Pause machen und aufs WC'],
+    ['training', 'training', 'Zeit fürs Training'], ['abend', 'moon', 'Abendroutine nicht vergessen'], ['morgen', 'sun', 'Guten Morgen! Bitte kurz eintragen']];
+  const isLiveParent = () => App.store.kind === 'supabase' && App.store.role && App.store.role() === 'eltern';
+  function loadPushInfo(force) {
+    if (!isLiveParent() || (App.ui.pushInfo && !force) || App.ui.pushLoading) return;
+    App.ui.pushLoading = true;
+    Promise.all([App.store.rpc('push_devices').catch(() => null), App.store.pushLog().catch(() => null)]).then(([dev, log]) => {
+      App.ui.pushInfo = { devices: dev || [], log: log || [] }; App.ui.pushLoading = false;
+      if (App.view === 'eltern') App.render();
+    });
+  }
+  function kidPushOn() { const i = App.ui.pushInfo; return i ? i.devices.some((d) => d.role === 'kind') : null; }
+  function sendPanel() {
+    if (App.isKidDevice()) return '';
+    const live = isLiveParent();
+    if (live) loadPushInfo();
+    const info = App.ui.pushInfo, on = kidPushOn();
+    const last = info && info.log[0];
+    let h = '<div class="sec-h">Erinnerung an ' + esc(App.st.settings.heroName) + ' senden</div><section class="blk stack">' +
+      '<p class="small muted">' + (live ? 'Kommt sofort als Mitteilung auf das iPhone des Kindes.' : 'In der Demo werden keine Mitteilungen verschickt.') + '</p>';
+    if (live && on === false) h += '<div class="banner violet small">' + icon('lock', 18) + '<div>Auf dem iPhone des Kindes sind Mitteilungen noch nicht eingeschaltet. Dort erscheint in «Heute» oben der Knopf «Erinnerungen einschalten».</div></div>';
+    h += '<div class="stack" style="gap:8px">' + SEND.map((x) => '<button class="btn send-btn" data-act="push-send" data-kind="' + x[0] + '"' + (App.ui.pushSending ? ' disabled' : '') + '>' + icon(x[1], 18) + '<span>' + esc(x[2]) + '</span></button>').join('') + '</div>' +
+      '<div class="field"><label for="push-text">Eigene Nachricht</label><div class="row" style="gap:8px"><input class="input grow" id="push-text" maxlength="140" placeholder="z. B. Super gemacht heute!"><button class="btn teal" data-act="push-send" data-kind="eigene"' + (App.ui.pushSending ? ' disabled' : '') + '>Senden</button></div></div>' +
+      (last ? '<p class="tiny dim">Zuletzt gesendet: ' + fmtDay(E.dayKey(new Date(last.created_at))) + ' ' + fmtTime(last.created_at) + ' · «' + esc(last.text) + '» (von ' + esc(roleName(last.by) || last.by || 'Eltern') + ')</p>' : '') +
+      '</section>';
+    return h;
+  }
+  function remindersSection() {
+    const r = App.st.settings.reminders;
+    const row = (k, t, sub) => '<div class="row between" style="gap:10px"><div class="grow"><div class="h3">' + t + '</div><div class="tiny muted">' + sub + '</div></div>' +
+      '<input class="input rem-time" type="time" data-rem="' + k + '" value="' + esc(r[k].time) + '" aria-label="Zeit ' + esc(t) + '">' + sw(r[k].on, 'rem-on', { k }, t) + '</div>';
+    const on = kidPushOn();
+    if (isLiveParent()) loadPushInfo();
+    return '<div class="sec-h">Erinnerungen</div><section class="blk stack">' +
+      row('trinken', 'Mittags trinken', '«Trinken nicht vergessen»') + row('training', 'Training', '«Zeit fürs Training»') + row('eintragen', 'Abends eintragen', '«Hast du alles eingetragen?»') +
+      '<hr class="sep">' +
+      '<div class="row between" style="gap:10px"><div class="grow"><div class="h3">Nur wenn noch offen</div><div class="tiny muted">Ist es schon erledigt, kommt keine Erinnerung. Sonntag ist Ruhetag fürs Training.</div></div>' + sw(r.onlyOpen, 'rem-flag', { k: 'onlyOpen' }, 'Nur wenn noch offen') + '</div>' +
+      '<div class="row between" style="gap:10px"><div class="grow"><div class="h3">Auch am Wochenende</div><div class="tiny muted">Samstag und Sonntag ebenfalls</div></div>' + sw(r.weekend, 'rem-flag', { k: 'weekend' }, 'Auch am Wochenende') + '</div>' +
+      (App.store.kind !== 'supabase' ? '<p class="tiny dim">In der Demo werden keine Mitteilungen verschickt.</p>'
+        : on === true ? '<div class="banner teal small">' + icon('check', 18) + '<div>Mitteilungen sind auf dem iPhone des Kindes eingeschaltet.</div></div>'
+        : on === false ? '<div class="banner violet small">' + icon('lock', 18) + '<div>Auf dem iPhone des Kindes sind Mitteilungen noch nicht eingeschaltet.</div></div>' : '') +
+      '<p class="tiny dim">Die Mitteilungen sind bewusst neutral formuliert. Unter jeder Mitteilung zeigt das iPhone zusätzlich den Namen der App.</p></section>';
+  }
+
   function overview() {
     const st = App.st, s = st.settings, ch = st.challenge;
     const expected = Math.round(ch.goalXp * Math.min(1, ch.dayNo / ch.totalDays));
     const ahead = st.xp >= expected * 0.9;
-    let h = '<section class="blk stack"><div class="row between"><div class="h2">Challenge</div><span class="tag ' + (ch.done ? 'ok' : 'lock') + '">Tag ' + Math.min(ch.dayNo, ch.totalDays) + ' von ' + ch.totalDays + '</span></div>' +
+    let h = sendPanel() + '<section class="blk stack"><div class="row between"><div class="h2">Challenge</div><span class="tag ' + (ch.done ? 'ok' : 'lock') + '">Tag ' + Math.min(ch.dayNo, ch.totalDays) + ' von ' + ch.totalDays + '</span></div>' +
       '<div class="row between"><span>Level <b>' + st.level + '</b> von ' + ch.goalLevel + ' · ' + st.stageName + '</span><span class="num muted" style="white-space:nowrap">' + st.xp + ' / ' + ch.goalXp + ' ' + st.unit + '</span></div>' +
       '<div class="meter"><i style="width:' + Math.round(ch.pct * 100) + '%"></i></div>' +
       '<p class="small muted">' + (ch.done ? 'Ziel erreicht.' : ahead ? 'Im Plan oder voraus.' : 'Etwas hinter einem gleichmässigen Tempo. Das ist normal und lässt sich aufholen; die Ampel in den Einstellungen zeigt, ob das Ziel fair bleibt.') + '</p></section>';
@@ -4527,7 +4651,7 @@ ol.goal li .meter { margin-top: 4px; }
   function settingsView() {
     const st = App.st, s = st.settings, unit = st.unit;
     const f = E.fairness(s);
-    let h = '<p class="small muted">Änderungen werden sofort gespeichert und gelten rückwirkend: Die App rechnet alles aus dem Tagebuch neu.</p>';
+    let h = remindersSection() + '<p class="small muted">Änderungen werden sofort gespeichert und gelten rückwirkend: Die App rechnet alles aus dem Tagebuch neu.</p>';
 
     h += '<div class="sec-h">Held</div><section class="blk stack"><div class="row" style="align-items:flex-start">' +
       '<canvas id="hero-preview" style="width:84px;height:84px;flex-shrink:0;image-rendering:pixelated" aria-hidden="true"></canvas>' +
@@ -4981,6 +5105,21 @@ ol.goal li .meter { margin-top: 4px; }
     rerender();
   };
   A.demo = (d) => Pa.setDemo(d.on === '1');
+  A['push-send'] = async (d) => {
+    if (!isLiveParent()) { App.toast('In der Demo werden keine Mitteilungen verschickt.'); return; }
+    const inp = document.getElementById('push-text');
+    const text = d.kind === 'eigene' ? (inp && inp.value || '').trim() : '';
+    if (d.kind === 'eigene' && !text) { App.toast('Bitte zuerst eine Nachricht schreiben.'); return; }
+    App.ui.pushSending = true; rerender();
+    try {
+      const r = await App.store.fn('push', { action: 'send', kind: d.kind, text });
+      App.toast(r && r.sent ? 'Gesendet' : r && r.devices === 0 ? 'Auf dem iPhone des Kindes sind Mitteilungen noch nicht eingeschaltet.' : 'Konnte nicht zugestellt werden. Bitte später nochmals.');
+      if (r && r.sent && inp) inp.value = '';
+    } catch (e) { App.toast(e && e.status === 0 ? 'Keine Internetverbindung.' : 'Das hat nicht geklappt.'); }
+    App.ui.pushSending = false; loadPushInfo(true); rerender();
+  };
+  A['rem-on'] = (d) => { const r = JSON.parse(JSON.stringify(App.st.settings.reminders)); r[d.k].on = !r[d.k].on; App.saveSettings({ reminders: r }); rerender(); };
+  A['rem-flag'] = (d) => { const r = JSON.parse(JSON.stringify(App.st.settings.reminders)); r[d.k] = !r[d.k]; App.saveSettings({ reminders: r }); rerender(); };
   A['island-extra'] = (d) => {
     const n = +d.min, cur = App.islandExtraMin();
     App.saveSettings({ islandExtra: { day: App.st.today, min: n ? cur + n : 0 } });
@@ -5033,6 +5172,9 @@ ol.goal li .meter { margin-top: 4px; }
       updQ(t.dataset.qname, { name: t.value.trim() || 'Quest' }); rerender();
     } else if (t.dataset.rtext) {
       updR(t.dataset.rtext, { what: t.value }); rerender();
+    } else if (t.dataset.rem) {
+      if (!/^\d{2}:\d{2}$/.test(t.value)) return;
+      const r = JSON.parse(JSON.stringify(App.st.settings.reminders)); r[t.dataset.rem].time = t.value; App.saveSettings({ reminders: r }); rerender();
     } else if (t.dataset.trnote) {
       App.saveSettings({ training: Object.assign({}, App.st.settings.training, { checkNote: t.value }) });
     }

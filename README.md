@@ -1,4 +1,4 @@
-# Trocken-Quest
+# Insel-Quest
 
 Eine kleine Familien-Web-App: Ein Kind sammelt mit trockenen Nächten, Trink-Quests und Beckenboden-Training Punkte, baut eine Block-Insel aus und kämpft gegen einen wöchentlichen Boss.
 

@@ -359,3 +359,9 @@ ol.goal li .meter { margin-top: 4px; }
 .code-in { font-size: 22px; letter-spacing: .1em; text-transform: uppercase; text-align: center; }
 
 .game-time.paused { opacity: .7; }
+
+/* Mitteilungen */
+.send-btn { justify-content: flex-start; gap: 10px; text-align: left; }
+.send-btn span { flex: 1; }
+.rem-time { width: 104px; flex: none; }
+hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 0; }

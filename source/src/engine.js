@@ -67,6 +67,8 @@
     training: { unlock: 'auto', check: null, checkNote: '' },
     // Insel: Spielzeit pro Tag (Minuten) und Schlafenszeit (dann ruht das Spiel)
     islandMinutes: 5,
+    // Mitteilungen (Erinnerungen) an das iPhone des Kindes
+    reminders: { trinken: { on: true, time: '12:00' }, training: { on: true, time: '16:00' }, eintragen: { on: false, time: '19:30' }, onlyOpen: true, weekend: true },
     sleepFrom: '22:00',
     sleepTo: '06:00',
     pinHash: null
@@ -77,6 +79,9 @@
     if (!s) return d;
     const out = Object.assign(d, s);
     out.training = Object.assign({}, DEFAULT_SETTINGS.training, s.training || {});
+    const rd = DEFAULT_SETTINGS.reminders, rs = s.reminders || {};
+    out.reminders = { onlyOpen: rs.onlyOpen !== false, weekend: rs.weekend !== false };
+    ['trinken', 'training', 'eintragen'].forEach((k) => { out.reminders[k] = Object.assign({}, rd[k], rs[k] || {}); });
     if (!Array.isArray(out.quests)) out.quests = d.quests;
     if (!Array.isArray(out.rewards)) out.rewards = d.rewards;
     if (!Array.isArray(out.bettModes) || !out.bettModes.length) out.bettModes = d.bettModes;
