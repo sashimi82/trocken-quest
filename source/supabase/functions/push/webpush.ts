@@ -80,7 +80,7 @@ export async function vapidHeader(endpoint: string, publicKey: string, privateJw
 
 export type Sub = { endpoint: string; p256dh: string; auth: string };
 // Eine Mitteilung senden. Ergebnis: Status des Push-Dienstes (201 = angenommen, 404/410 = Abo ungültig)
-export async function sendPush(sub: Sub, payload: unknown, vapid: { publicKey: string; privateJwk: JsonWebKey; subject: string }, opts?: { ttl?: number; urgency?: string; topic?: string }): Promise<number> {
+export async function sendPush(sub: Sub, payload: unknown, vapid: { publicKey: string; privateJwk: JsonWebKey; subject: string }, opts?: { ttl?: number; urgency?: string; topic?: string }): Promise<{ status: number; reason: string }> {
   const body = await encrypt(te.encode(JSON.stringify(payload)), sub.p256dh, sub.auth);
   const headers: Record<string, string> = {
     'Content-Encoding': 'aes128gcm',
@@ -91,6 +91,7 @@ export async function sendPush(sub: Sub, payload: unknown, vapid: { publicKey: s
   };
   if (opts?.topic) headers.Topic = opts.topic;
   const res = await fetch(sub.endpoint, { method: 'POST', headers, body });
-  try { await res.arrayBuffer(); } catch (_e) { /* ignore */ }
-  return res.status;
+  let reason = '';
+  try { reason = (await res.text()).slice(0, 300); } catch (_e) { /* ignore */ }
+  return { status: res.status, reason };
 }

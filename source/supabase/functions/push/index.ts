@@ -40,15 +40,17 @@ async function userOf(req: Request): Promise<string | null> {
   return u && u.id ? u.id : null;
 }
 // An Geräte senden; ungültige Abos löschen. Ergebnis: Anzahl angenommener Mitteilungen
-async function deliver(cfg: any, subs: any[], kind: string, text: string, view: string): Promise<number> {
+async function deliver(cfg: any, subs: any[], kind: string, text: string, view: string, opts?: any, diag?: any[]): Promise<number> {
   const vapid = { publicKey: cfg.vapid_public, privateJwk: cfg.vapid_private, subject: SUBJECT };
   let ok = 0;
   await Promise.all(subs.map(async (s) => {
     try {
-      const st = await sendPush(s, { title: text, view, tag: kind }, vapid, { topic: kind.slice(0, 32) });
+      const r = await sendPush(s, { title: text, view, tag: kind }, vapid, opts || {});
+      const st = r.status;
+      if (diag) diag.push({ host: new URL(s.endpoint).host, status: st, reason: r.reason });
       if (st >= 200 && st < 300) ok++;
       else if (st === 404 || st === 410) await db('DELETE', 'push_subs?endpoint=eq.' + encodeURIComponent(s.endpoint));
-      else console.log('push status', st);
+      else console.log('push status', st, r.reason);
     } catch (e) { console.log('push error', String(e)); }
   }));
   return ok;
@@ -87,6 +89,13 @@ Deno.serve(async (req: Request) => {
   try {
     const body = await req.json().catch(() => ({}));
     const cfg = await config();
+    if (body.action === 'diag') {
+      if (!cfg || req.headers.get('x-cron') !== cfg.cron_secret) return json({ error: 'nicht erlaubt' }, 401);
+      const subs = await db('GET', 'push_subs?select=endpoint,p256dh,auth');
+      const out: any[] = [];
+      await deliver(cfg, subs, 'test', String(body.text || 'Test ✓'), 'heute', body.opts || {}, out);
+      return json({ out });
+    }
     if (body.action === 'cron') {
       if (!cfg || req.headers.get('x-cron') !== cfg.cron_secret) return json({ error: 'nicht erlaubt' }, 401);
       return json(await cron(cfg));
