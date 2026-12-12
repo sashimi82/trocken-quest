@@ -98,10 +98,10 @@ const fs = require('fs');
   // Erweitern und Pilzblöcke
   await click('[data-act="build-on"]');
   await click('[data-act="expand"]');
-  const n = await ev(() => TQ.st.bau.n);
-  if (n !== 14) await fail('Erweitern: ' + n);
+  const n = await ev(() => TQ.st.bau.yMin);
+  if (n !== -2) await fail('Erweitern: ' + n);
   await click('[data-act="build-block"][data-id="mushRed"]');
-  await tapTile(12, 8); await tapTile(13, 9);
+  await tapTile(3, -1); await tapTile(4, -2);
   await shot('07-erweitert', true); await ev(() => { window.Game.toggleZoom(); }); await shotGame('07'); await ev(() => { window.Game.toggleZoom(); });
   // Andere Inseln ansehen (Vorschau): Sand und Vulkan
   await ev(() => { const d = TQ.st.today; TQ.addEventsRaw([{ id: 'w1', ts: new Date().toISOString(), day: d, type: 'discover', island: 'sand' }]); });

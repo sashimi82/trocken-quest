@@ -410,15 +410,15 @@ t('Bauen: Insel erweitern', () => {
   const s = B();
   let evs = rich();
   let st = E.compute(s, evs, at('2026-11-12', 9));
-  assert.strictEqual(st.bau.n, 12);
-  evs = evs.concat([ev('2026-11-12', 10, { type: 'place', b: [[12, 3, 1, 'stone']] })]);
+  assert.strictEqual(st.bau.yMin, 0);
+  evs = evs.concat([ev('2026-11-12', 10, { type: 'place', b: [[5, -1, 1, 'stone']] })]);
   st = E.compute(s, evs, at('2026-11-12', 10, 30));
   assert.strictEqual(st.bau.placed.length, 0, 'ausserhalb vor der Erweiterung');
   const s0 = st.stein;
   if (s0 >= 40) {
-    evs = evs.concat([ev('2026-11-12', 11, { type: 'expand' }), ev('2026-11-12', 12, { type: 'place', b: [[12, 3, 1, 'stone']] })]);
+    evs = evs.concat([ev('2026-11-12', 11, { type: 'expand' }), ev('2026-11-12', 12, { type: 'place', b: [[5, -1, 1, 'stone']] })]);
     st = E.compute(s, evs, at('2026-11-12', 13));
-    assert.strictEqual(st.bau.n, 14);
+    assert.strictEqual(st.bau.yMin, -2, 'nach hinten gewachsen');
     assert.strictEqual(st.stein, s0 - 41);
     assert.strictEqual(st.bau.placed.length, 1);
   }
@@ -445,7 +445,7 @@ t('Wochen-Bauprojekt: Anlegestelle fertig, Belohnung, dann Insel entdecken', () 
     assert.strictEqual(st.bau.airship, true);
     assert.strictEqual(st.kristall, k0 - 1 + 2);
     // Fertige Projekt-Blöcke lassen sich nicht abbauen
-    evs = evs.concat([ev('2026-11-27', 12, { type: 'unplace', b: [[6, -6]] })]);
+    evs = evs.concat([ev('2026-11-27', 12, { type: 'unplace', b: [[-6, 0]] })]);
     st = E.compute(s, evs, at('2026-11-27', 12, 30));
     assert.ok(st.bau.projects[0].done);
     // Entdecken: erste Insel mit dem Start-Kompass, zweite braucht einen Boss-Sieg

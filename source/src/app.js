@@ -155,10 +155,12 @@
       App.ui.sheet = { kind: 'guide' };
       renderOverlays();
     }
+    setTimeout(maybeNews, 1200);
     setInterval(() => {
       const before = App.st && App.st.today;
       recompute();
       if (App.st.today !== before) render();
+      maybeNews();
     }, 60000);
   }
 
@@ -279,7 +281,7 @@
           queueCelebrate({ title: i.name + ' entdeckt!', text: i.text + ' Neue Bausteine: ' + nb + '.', sprite: { kind: i.resident, block: i.id === 'sand' ? 'sand' : i.id === 'vulkan' ? 'basalt' : 'flowers' } });
         }
       });
-      if (b.bau.n > a.bau.n) toast('Die Insel ist gewachsen: jetzt ' + b.bau.n + ' × ' + b.bau.n + ' Felder!');
+      if (b.bau.yMin < a.bau.yMin) toast('Die Insel ist nach hinten gewachsen: jetzt ' + b.bau.size + ' Felder!');
       if (b.bau.compass > a.bau.compass && e.type !== 'discover') toast('Neuer Kompass! Damit entdeckst du eine neue Insel.');
     }
     if (b.chests > a.chests) toast('Funkel hat eine Truhe in der Höhle gefunden!');
@@ -897,7 +899,7 @@
     h += projectCard(true);
     if (bau.expandNext) {
       const ex = bau.expandNext;
-      h += '<section class="blk stack"><div class="row between wrap"><div class="grow"><div class="h3">Inselrand erweitern</div><div class="tiny muted">Die Insel wächst nach vorne auf ' + ex.n + ' × ' + ex.n + ' Felder. Kosten: ' + esc(costLabel(ex.cost)) + '.</div></div>' +
+      h += '<section class="blk stack"><div class="row between wrap"><div class="grow"><div class="h3">Inselrand erweitern</div><div class="tiny muted">Die Insel wächst nach hinten auf ' + ex.size + ' Felder. Kosten: ' + esc(costLabel(ex.cost)) + '.</div></div>' +
         '<button class="btn sm' + (ex.can ? ' teal' : '') + '" data-act="expand"' + (ex.can ? '' : ' aria-disabled="true"') + '>Erweitern</button></div></section>';
     }
     return h;
@@ -1196,6 +1198,7 @@
         '<p class="tiny dim">Nicht aufgewacht? Kein Problem, das kommt mit der Zeit. Dann tippe einfach auf Schliessen.</p>';
     }
     if (sh.kind === 'guide') return guideHtml(close);
+    if (sh.kind === 'news') return newsHtml(close);
     if (sh.kind === 'demo') return demoHtml(close);
     return close;
   }
@@ -1203,6 +1206,32 @@
   const DAYNAMES = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   function fmtDayLong(k) { const d = E.parseDay(k); return DAYNAMES[E.weekday(k)] + ' ' + d.getDate() + '.' + (d.getMonth() + 1) + '.'; }
   App.fmtDayLong = fmtDayLong;
+
+  // Hinweis «Neu auf der Insel» – erscheint auf jedem Gerät einmal, sobald die Neuerungen gelten
+  const NEWS_ID = 'news-2026-12';
+  function newsHtml(close) {
+    const st = App.st;
+    const item = (title, text, kind, block) => '<div class="guide-step"><div class="guide-pic"><canvas data-card="' + kind + '" data-block="' + block + '" aria-hidden="true"></canvas></div><div class="grow"><div class="h3">' + title + '</div><p class="small muted">' + text + '</p></div></div>';
+    return '<div class="row between"><div class="h2">Neu auf der Insel!</div>' + close + '</div>' +
+      '<p class="muted">Es gibt viel Neues. Ab jetzt kannst du viel mehr machen:</p>' +
+      item('Frei bauen', 'Tippe unter der Insel auf «Bauen». Setze Blöcke aus deinem Vorrat, wo du willst. Die Insel kann nach hinten wachsen.', 'hero', 'planks') +
+      item('Projekt der Woche', 'Jeden Montag kommt ein neues Bauwerk. Zuerst die Anlegestelle mit dem Luftschiff.', 'kiesel', 'brick') +
+      item('Neue Inseln', 'Mit dem Luftschiff und einem Kompass entdeckst du drei neue Inseln. Jeder Boss-Sieg bringt einen Kompass.', 'sporli', 'flowers') +
+      item('Stärkerer Sturm-Golem', 'Der Boss passt sich an. Nach dem Sieg kommen Blitz-Wichtel mit Holz und Stein als Beute.', 'wichtel', 'cloud') +
+      item('Alarm-Held', 'Hat der Alarm geklingelt und du bist aufgewacht? Dafür gibt es +15 ' + st.unit + ' Bonus.', 'funkel', 'cloudw') +
+      item('Training im Takt', 'Bei den Übungen zeigt dir ein Kreis, wann du einatmest, hältst und loslässt.', 'moosling', 'leaves') +
+      '<button class="btn gold block" data-act="news-go">' + icon('next', 18) + ' Zur Insel</button>' +
+      '<button class="btn ghost block" data-act="sheet-close">Später</button>';
+  }
+  function maybeNews() {
+    if (!App.st || !App.st.bau || !App.st.bau.on || App.device.demo || App.device[NEWS_ID] || !App.device.role) return;
+    if (App.ui.sheet || App.ui.panel || App.ui.player || (App.ui.celebrate && App.ui.celebrate.length)) return;
+    if (App.view === 'start' || App.view === 'setup') return;
+    saveDevice({ [NEWS_ID]: true });
+    App.ui.sheet = { kind: 'news' };
+    renderOverlays();
+  }
+  App.maybeNews = maybeNews;
 
   function guideHtml(close) {
     const st = App.st, s = st.settings, name = esc(s.heroName);
@@ -1515,6 +1544,7 @@
     if (!cur.charge) { set('boss-tip', 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.'); if (btn) btn.setAttribute('aria-disabled', 'true'); }
   };
 
+  A['news-go'] = () => { App.ui.sheet = null; renderOverlays(); go('insel'); };
   A['cave-leave'] = () => { if (window.Game) window.Game.leave(); };
   A['build-on'] = () => {
     if (islandLeft() <= 0) { toast('Die Inselzeit für heute ist vorbei. Morgen geht es weiter!'); return; }

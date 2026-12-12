@@ -247,8 +247,8 @@
   const BLOCK = {};
   BLOCKS.forEach((b) => { BLOCK[b.id] = b; });
   const BUILD_MAX_Z = 8;
-  // Startinsel 12×12; der Inselrand wächst nach vorne (x und y grösser)
-  const EXPANSIONS = [{ n: 14, cost: { stein: 40 } }, { n: 16, cost: { stein: 60, holz: 20 } }];
+  // Startinsel 12×12; die Insel wächst nach hinten (zwei Reihen pro Stufe), damit vorne nichts verdeckt wird
+  const EXPANSIONS = [{ yMin: -2, size: '12 × 14', cost: { stein: 40 } }, { yMin: -4, size: '12 × 16', cost: { stein: 60, holz: 20 } }];
   // Felder, auf denen nicht frei gebaut wird (Wald, Berg, Haus, Wasser, Wege, Plätze der Helfer und Materialhaufen)
   const BUILD_RESERVED = (() => {
     const r = {};
@@ -273,43 +273,45 @@
   }
   const PROJECTS = [
     { id: 'anlegestelle', name: 'Anlegestelle mit Luftschiff', short: 'Anlegestelle',
-      text: 'Ein Steg hinter dem Haus und ein Luftschiff aus Brettern und Segeltuch. Damit fliegst du zu neuen Inseln.',
-      reward: { kristall: 2 }, site: [6, -3],
+      text: 'Ein Steg hinten links an der Insel und ein Luftschiff aus Brettern und Segeltuch. Damit fliegst du zu neuen Inseln.',
+      reward: { kristall: 2 }, site: [-4, 2],
       blocks: (() => { const b = bp();
-        b.box(6, -2, 7, -1, 0, 'planks'); b.add(7, -1, 1, 'log'); b.add(7, -1, 2, 'glow');
-        b.box(6, -6, 7, -3, 1, 'planks'); [[6, -3], [7, -3], [6, -6], [7, -6]].forEach((p) => b.add(p[0], p[1], 2, 'log'));
-        b.box(6, -6, 7, -3, 3, 'canvas'); b.box(6, -6, 7, -3, 4, 'canvas');
+        b.add(-1, 3, 0, 'planks'); b.add(-2, 3, 0, 'planks'); b.add(-2, 2, 0, 'planks'); b.add(-1, 2, 0, 'log'); b.add(-1, 2, 1, 'glow');
+        b.box(-6, 1, -3, 1, 1, 'planks'); b.box(-6, 0, -3, 0, 1, 'planks');
+        [[-3, 0], [-3, 1], [-6, 0], [-6, 1]].forEach((p) => b.add(p[0], p[1], 2, 'log'));
+        b.box(-6, 0, -3, 1, 3, 'canvas'); b.box(-6, 0, -3, 1, 4, 'canvas');
         return b.list; })() },
     { id: 'leuchtturm', name: 'Leuchtturm', short: 'Leuchtturm',
-      text: 'Ein Turm aus Stein und Ziegeln an der Inselecke. Oben leuchten Kristalle in der Nacht.',
-      reward: { kristall: 2 }, site: [10, 10],
+      text: 'Ein Turm aus Stein und Ziegeln auf einem Felsen hinter dem Wald. Oben leuchten Kristalle in der Nacht.',
+      reward: { kristall: 2 }, site: [-2, -2],
       blocks: (() => { const b = bp();
-        [[9, 9], [10, 9], [11, 9], [9, 10], [9, 11]].forEach((p) => b.add(p[0], p[1], 1, 'cobble'));
-        ['stone', 'stone', 'brick', 'stone', 'brick', 'stone'].forEach((t, i) => b.box(10, 10, 11, 11, i + 1, t));
-        b.box(10, 10, 11, 11, 7, 'crystal'); b.box(10, 10, 11, 11, 8, 'roof');
+        b.box(-3, -3, -2, -2, 0, 'cobble');
+        ['stone', 'brick', 'stone', 'brick', 'stone'].forEach((t, i) => b.box(-3, -3, -2, -2, i + 1, t));
+        b.box(-3, -3, -2, -2, 6, 'crystal'); b.box(-3, -3, -2, -2, 7, 'roof');
         return b.list; })() },
     { id: 'baumhaus', name: 'Baumhaus', short: 'Baumhaus',
-      text: 'Ein Haus hoch oben auf einem dicken Stamm, mit Dach und Laub.',
-      reward: { kristall: 2 }, site: [1, 10],
+      text: 'Ein Haus hoch oben auf einem dicken Stamm, auf einem eigenen Felsen hinter der Insel.',
+      reward: { kristall: 2 }, site: [-5, -2],
       blocks: (() => { const b = bp();
-        for (let z = 1; z <= 4; z++) b.add(1, 10, z, 'log');
-        b.box(0, 10, 2, 11, 5, 'planks'); [[0, 10], [2, 10], [0, 11], [2, 11]].forEach((p) => b.add(p[0], p[1], 6, 'log'));
-        b.box(0, 10, 2, 11, 7, 'roof'); b.add(1, 10, 8, 'leaves'); b.add(1, 11, 8, 'leaves');
+        b.box(-6, -2, -4, -1, 0, 'stone');
+        for (let z = 1; z <= 3; z++) b.add(-5, -2, z, 'log');
+        b.box(-6, -2, -4, -1, 4, 'planks'); [[-6, -2], [-4, -2], [-6, -1], [-4, -1]].forEach((p) => b.add(p[0], p[1], 5, 'log'));
+        b.box(-6, -2, -4, -1, 6, 'roof'); b.add(-5, -2, 7, 'leaves'); b.add(-5, -1, 7, 'leaves');
         return b.list; })() },
-    { id: 'sternwarte', name: 'Sternwarte', short: 'Sternwarte', needN: 14,
-      text: 'Ein runder Turm am neuen Inselrand mit einer Kristallkuppel zum Sterne schauen.',
-      reward: { kristall: 2 }, site: [12, 5],
+    { id: 'sternwarte', name: 'Sternwarte', short: 'Sternwarte', needY: -2,
+      text: 'Ein Turm auf dem neuen Land hinter dem Haus, mit einer Kristallkuppel zum Sterne schauen.',
+      reward: { kristall: 2 }, site: [4, -2],
       blocks: (() => { const b = bp();
-        for (let z = 1; z <= 4; z++) b.box(12, 4, 13, 5, z, z === 3 ? 'brick' : 'stone');
-        b.box(12, 4, 13, 5, 5, 'brick'); b.box(12, 4, 13, 5, 6, 'crystal'); b.add(12, 4, 7, 'glow');
+        for (let z = 1; z <= 4; z++) b.box(4, -2, 5, -1, z, z === 3 ? 'brick' : 'stone');
+        b.box(4, -2, 5, -1, 5, 'crystal'); b.add(4, -2, 6, 'glow');
         return b.list; })() },
-    { id: 'tor', name: 'Steinbogen-Tor', short: 'Steinbogen', needN: 16,
-      text: 'Ein grosses Tor aus Stein ganz vorne an der Insel, mit Leuchtsteinen obendrauf.',
-      reward: { kristall: 3 }, site: [14, 14],
+    { id: 'tor', name: 'Steinbogen-Tor', short: 'Steinbogen', needY: -4,
+      text: 'Ein grosses Tor aus Stein ganz hinten an der Insel, mit Leuchtsteinen obendrauf.',
+      reward: { kristall: 3 }, site: [2, -4],
       blocks: (() => { const b = bp();
-        for (let z = 1; z <= 4; z++) { b.add(13, 14, z, 'stone'); b.add(15, 14, z, 'stone'); }
-        b.add(13, 14, 5, 'cobble'); b.add(14, 14, 5, 'cobble'); b.add(15, 14, 5, 'cobble');
-        b.add(13, 14, 6, 'glow'); b.add(15, 14, 6, 'glow');
+        for (let z = 1; z <= 4; z++) { b.add(1, -4, z, 'stone'); b.add(3, -4, z, 'stone'); }
+        b.add(1, -4, 5, 'cobble'); b.add(2, -4, 5, 'cobble'); b.add(3, -4, 5, 'cobble');
+        b.add(1, -4, 6, 'glow'); b.add(3, -4, 6, 'glow');
         return b.list; })() }
   ];
   PROJECTS.forEach((p) => {
@@ -449,12 +451,12 @@
     const discovered = {}, giftOpened = {};
     const projDone = {};
     const bauOn = (day) => day >= s.bauFrom;
-    const islandN = () => (expandLevel ? EXPANSIONS[expandLevel - 1].n : 12);
+    const yMin = () => (expandLevel ? EXPANSIONS[expandLevel - 1].yMin : 0);
     const colTop = (k) => { const c = placed[k]; return c && c.length ? c[c.length - 1].z : 0; };
     const blockAt = (x, y, z) => { const c = placed[x + ',' + y]; if (!c) return null; const f = c.find((q) => q.z === z); return f ? f.b : null; };
     const canPay = (cost) => (cost.holz || 0) <= holz && (cost.stein || 0) <= stein && (cost.kristall || 0) <= kristall;
     const pay = (cost, f) => { holz -= f * (cost.holz || 0); stein -= f * (cost.stein || 0); kristall -= f * (cost.kristall || 0); };
-    const projAvail = (p, day) => bauOn(day) && diffDays(s.bauFrom, day) >= 7 * PROJECTS.indexOf(p) && (!p.needN || islandN() >= p.needN);
+    const projAvail = (p, day) => bauOn(day) && diffDays(s.bauFrom, day) >= 7 * PROJECTS.indexOf(p) && (!p.needY || yMin() <= p.needY);
     const blockOpen = (id) => { const b = BLOCK[id]; return !!b && (!b.island || !!discovered[b.island]); };
     const projComplete = (p) => p.blocks.every((c) => blockAt(c[0], c[1], c[2]) === c[3]);
     const compassAt = (ts) => 1 + wins.filter((w) => w.day >= s.bauFrom && w.ts <= ts).length - Object.keys(discovered).length;
@@ -470,8 +472,7 @@
         if (projDone[pid] || !projAvail(p, e.day) || p.at[x + ',' + y + ',' + z] !== b) return false;
         if (p.at[x + ',' + y + ',' + (z - 1)] && !blockAt(x, y, z - 1)) return false;
       } else {
-        const n = islandN();
-        if (x < 0 || y < 0 || x >= n || y >= n || BUILD_RESERVED[k] || z < 1 || z !== colTop(k) + 1) return false;
+        if (x < 0 || x >= 12 || y < yMin() || y >= 12 || BUILD_RESERVED[k] || z < 1 || z !== colTop(k) + 1) return false;
       }
       if (!canPay(def.cost)) return false;
       pay(def.cost, 1);
@@ -693,7 +694,7 @@
         if (!canPay(ex.cost)) return;
         pay(ex.cost, 1);
         expandLevel++;
-        log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'expand', name: 'Insel erweitert auf ' + ex.n + '×' + ex.n, by: e.by });
+        log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'expand', name: 'Insel erweitert auf ' + ex.size, by: e.by });
       } else if (e.type === 'discover') {
         const isl = ISLANDS.find((i) => i.id === e.island);
         if (!isl || discovered[isl.id] || !bauOn(e.day) || !projDone.anlegestelle) return;
@@ -718,17 +719,17 @@
         const rest = {};
         missing.forEach((c) => { const k = BLOCK[c[3]].cost; Object.keys(k).forEach((r) => { rest[r] = (rest[r] || 0) + k[r]; }); });
         const timeOk = on && today >= from;
-        return { id: p.id, name: p.name, short: p.short, text: p.text, from, needN: p.needN || 0, site: p.site, reward: p.reward,
+        const sizeOk = !p.needY || yMin() <= p.needY;
+        return { id: p.id, name: p.name, short: p.short, text: p.text, from, site: p.site, reward: p.reward,
           total: p.blocks.length, placed: p.blocks.length - missing.length, missing, cost: p.cost, rest,
-          timeOk, sizeOk: !p.needN || islandN() >= p.needN, available: timeOk && (!p.needN || islandN() >= p.needN),
+          timeOk, sizeOk, available: timeOk && sizeOk,
           done: projDone[p.id] || null, blueprint: p.blocks };
       });
-      const n = islandN();
       const next = expandLevel < EXPANSIONS.length ? EXPANSIONS[expandLevel] : null;
       const compass = 1 + wins.filter((w) => w.day >= s.bauFrom).length - Object.keys(discovered).length;
       return {
-        on, from: s.bauFrom, n, expandLevel, placed: list, placedEvents,
-        expandNext: next ? { n: next.n, cost: next.cost, can: canPay(next.cost) } : null,
+        on, from: s.bauFrom, yMin: yMin(), size: expandLevel ? EXPANSIONS[expandLevel - 1].size : '12 × 12', expandLevel, placed: list, placedEvents,
+        expandNext: next ? { size: next.size, cost: next.cost, can: canPay(next.cost) } : null,
         blocks: BLOCKS.map((b) => Object.assign({}, b, { open: blockOpen(b.id), can: canPay(b.cost) })),
         reserved: BUILD_RESERVED, projectAt: PROJECT_AT, projects,
         projectNow: projects.find((p) => p.timeOk && !p.done) || null,

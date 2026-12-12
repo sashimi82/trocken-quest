@@ -71,18 +71,24 @@
 
   function islandMap() {
     const bau = st.bau || { n: 12, placed: [], projects: [] };
-    const n = bau.on ? bau.n : 12, blocks = [], col = {};
+    const n = 12, blocks = [], col = {};
+    const y0 = bau.on ? (bau.yMin || 0) : 0;   // die Insel wächst nach hinten (y negativ)
     const built = st.built || {};
     const ph = phase();
     const water = { '1,8': 1, '2,8': 1, '1,9': 1, '2,9': 1, '3,9': 1 };
     const sand = {};
     ['5,8', '6,8', '7,8', '8,8', '8,7', '8,6', '9,6', '9,5', '9,4', '10,4', '10,3'].forEach((k) => { sand[k] = 1; });
-    for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) for (let y = y0; y < n; y++) {
       const k = key(x, y);
       blocks.push([x, y, 0, water[k] ? 'water' : sand[k] ? 'sand' : 'grass'], [x, y, -1, 'dirt']);
       col[k] = { h: 1, walk: !water[k] };
     }
-    addPyramid(blocks, n);
+    // Unterbau (Stein-Pyramide), auch für die rechteckige, nach hinten vergrösserte Insel
+    for (let d = 1; ; d++) {
+      const lo = d, hi = n - 1 - d, ylo = y0 + d, yhi = n - 1 - d;
+      if (lo > hi || ylo > yhi) break;
+      for (let x = lo; x <= hi; x++) for (let y = ylo; y <= yhi; y++) blocks.push([x, y, -1 - d, 'stone']);
+    }
     // Wald
     [1, 2, 3].forEach((z) => blocks.push([1, 1, z, 'log']));
     for (let x = 0; x <= 2; x++) for (let y = 0; y <= 2; y++) { blocks.push([x, y, 4, 'leaves']); col[key(x, y)].walk = false; }
@@ -229,7 +235,7 @@
   function foot(x, y, h) { const p = cubeXY(x, y, h - 1); return [p[0] + TW / 2, p[1] + TW / 4]; }
   function colOf(x, y) { return map.col[key(x, y)]; }
   // Hintergrund (nur Insel): Kristallinsel links oben, Himmelsinsel Mitte, Boss-Wolke rechts oben
-  const BG = { kristall: [-250, -175], himmel: [-10, -235], boss: [175, -200] };
+  const BG = { kristall: [-250, -175], himmel: [-10, -235], boss: [220, -210] };
   function worldBounds() {
     let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
     map.blocks.forEach((c) => { const p = cubeXY(c[0], c[1], c[2]); minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0] + TW); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1] + TW); });
@@ -549,7 +555,7 @@
   let buildCursor = null;
   function freeTile(x, y) {
     const b = st.bau; const k = key(x, y);
-    return x >= 0 && y >= 0 && x < b.n && y < b.n && !b.reserved[k] && !b.projectAt[k];
+    return x >= 0 && y >= b.yMin && x < 12 && y < 12 && !b.reserved[k] && !b.projectAt[k];
   }
   function drawBuildGrid() {
     ctx.save();
@@ -574,7 +580,7 @@
     let nGlow = 0;
     st.bau.placed.forEach((c) => { if ((c[3] === 'glow' || c[3] === 'lava') && nGlow++ < 40) glow(c[0], c[1], c[2], c[3] === 'glow' ? 40 : 26, 0.4); });
     const lt = st.bau.projects.find((p) => p.id === 'leuchtturm');
-    if (lt && lt.done) glow(10.5, 10.5, 7, 90 + Math.sin(tNow / 500) * 8, 0.55);
+    if (lt && lt.done) glow(-2.5, -2.5, 6, 90 + Math.sin(tNow / 500) * 8, 0.55);
   }
 
   function drawItem(it, f, bob) {
@@ -780,14 +786,15 @@
   }
 
   /* ---------- Bauen ---------- */
-  const AIRSHIP_COLS = [[6, -3], [7, -3], [6, -4], [7, -4], [6, -5], [7, -5], [6, -6], [7, -6]];
+  const AIRSHIP_COLS = [[-3, 0], [-4, 0], [-5, 0], [-6, 0], [-3, 1], [-4, 1], [-5, 1], [-6, 1]];
+  const DOCK = [-2, 2];
   function hitAirship(px, py) {
     if (!st.bau || !st.bau.on) return false;
     const p0 = st.bau.projects.find((p) => p.id === 'anlegestelle');
     if (!p0 || !p0.available) return false;
     const hit = AIRSHIP_COLS.some(([x, y]) => [1, 2, 3, 4].some((z) => { const p = cubeXY(x, y, z); return px > p[0] + 3 && px < p[0] + TW - 3 && py > p[1] + 3 && py < p[1] + TW - 3; }));
     if (!hit) return false;
-    if (st.bau.airship) walkTo(6, -2, { kind: 'panel', panel: 'karte' });
+    if (st.bau.airship) walkTo(DOCK[0], DOCK[1], { kind: 'panel', panel: 'karte' });
     else say('lilo', 'Hier entsteht die Anlegestelle mit dem Luftschiff. Tippe unten auf «Bauen».');
     return true;
   }
@@ -821,7 +828,7 @@
       else if (!blockDef(next[3]).can) say('lilo', 'Für ' + blockDef(next[3]).name + ' fehlt Material: ' + costText(blockDef(next[3]).cost).replace(/−/g, '') + '.');
       else { cb.place([next]); ok = true; placedAt = next; }
     } else if (!freeTile(t.x, t.y)) {
-      say('lilo', t.x < 0 || t.y < 0 || t.x >= bau.n || t.y >= bau.n ? 'So weit draussen kann ich nicht bauen.' : 'Diesen Platz brauchen wir frei, hier baue ich nicht.');
+      say('lilo', t.x < 0 || t.y < bau.yMin || t.x >= 12 || t.y >= 12 ? 'So weit draussen kann ich nicht bauen.' : 'Diesen Platz brauchen wir frei, hier baue ich nicht.');
     } else if (lilo.x === t.x && lilo.y === t.y) {
       say('lilo', 'Da stehe ich gerade!');
     } else {
@@ -1035,7 +1042,7 @@
     if (scene === 'insel') return;
     const from = scene;
     setScene('insel');
-    if (RESIDENT[from]) { if (colOf(6, -2)) { lilo.x = 6; lilo.y = -2; lilo.h = colOf(6, -2).h; } }
+    if (RESIDENT[from]) { if (colOf(DOCK[0], DOCK[1])) { lilo.x = DOCK[0]; lilo.y = DOCK[1]; lilo.h = colOf(DOCK[0], DOCK[1]).h; } }
     else { const o = from === 'himmel' ? map.objects.wispel : map.objects.hoehle; lilo.x = o.stand[0]; lilo.y = o.stand[1]; lilo.h = 1; }
     if (cam.near) resetCam();
   };
