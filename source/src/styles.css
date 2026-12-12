@@ -101,6 +101,7 @@ p { margin: 0; }
 .btn.go { background: #3F8F35; }
 .btn.teal { background: var(--teal-deep); }
 .btn.gold { background: var(--gold); color: var(--ink); }
+.btn.violet { background: #5B4FB0; }
 .btn.ghost { background: transparent; box-shadow: none; border-color: var(--panel-2); }
 .btn.danger { background: #8E2F3A; }
 .btn.block { width: 100%; }
@@ -127,6 +128,7 @@ p { margin: 0; }
 .banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 2px solid var(--edge); background: #2E2A1C; color: #FFE7A0; font-size: 14px; }
 .banner.teal { background: #15343A; color: #BFF3EE; }
 .banner.violet { background: #2A2647; color: #DCD6FF; }
+.banner.heal { background: #3A1C24; color: #FFC9D2; }
 
 /* ---------- Welt ---------- */
 .world { width: 100%; display: block; border: 2px solid var(--edge); background: #8EC9F5; image-rendering: pixelated; aspect-ratio: 390 / 410; }
@@ -365,3 +367,16 @@ ol.goal li .meter { margin-top: 4px; }
 .send-btn span { flex: 1; }
 .rem-time { width: 104px; flex: none; }
 hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 0; }
+
+/* Takt-Kreis und Schritt-Anleitung */
+.pacer { display: flex; gap: 14px; align-items: center; }
+.pace-wrap { position: relative; width: 92px; height: 92px; flex-shrink: 0; display: grid; place-items: center; }
+.pace-ring { position: absolute; inset: 0; border-radius: 50%; border: 3px dashed #4A5170; }
+.pace-dot { width: 84px; height: 84px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #7FE3D8, var(--teal-deep)); transform: scale(.45); }
+.pace-dot.hold { animation: pace-pulse 2.4s ease-in-out infinite; }
+.pace-dot.rest { background: radial-gradient(circle at 40% 35%, #9AA3C7, #4A5170); }
+.pace-dot.roll { width: 26px; height: 26px; transform: none; animation: pace-roll 4s linear infinite; }
+@keyframes pace-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(127, 227, 216, .5); } 50% { box-shadow: 0 0 0 8px rgba(127, 227, 216, 0); } }
+@keyframes pace-roll { from { transform: rotate(0deg) translateX(30px); } to { transform: rotate(360deg) translateX(30px); } }
+@media (prefers-reduced-motion: reduce) { .pace-dot { transition: none !important; animation: none !important; } }
+.stepguide .step-big { font-size: 18px; line-height: 1.45; margin: 0; min-height: 4.4em; }

@@ -117,6 +117,7 @@ p { margin: 0; }
 .btn.go { background: #3F8F35; }
 .btn.teal { background: var(--teal-deep); }
 .btn.gold { background: var(--gold); color: var(--ink); }
+.btn.violet { background: #5B4FB0; }
 .btn.ghost { background: transparent; box-shadow: none; border-color: var(--panel-2); }
 .btn.danger { background: #8E2F3A; }
 .btn.block { width: 100%; }
@@ -143,6 +144,7 @@ p { margin: 0; }
 .banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 2px solid var(--edge); background: #2E2A1C; color: #FFE7A0; font-size: 14px; }
 .banner.teal { background: #15343A; color: #BFF3EE; }
 .banner.violet { background: #2A2647; color: #DCD6FF; }
+.banner.heal { background: #3A1C24; color: #FFC9D2; }
 
 /* ---------- Welt ---------- */
 .world { width: 100%; display: block; border: 2px solid var(--edge); background: #8EC9F5; image-rendering: pixelated; aspect-ratio: 390 / 410; }
@@ -382,6 +384,19 @@ ol.goal li .meter { margin-top: 4px; }
 .rem-time { width: 104px; flex: none; }
 hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 0; }
 
+/* Takt-Kreis und Schritt-Anleitung */
+.pacer { display: flex; gap: 14px; align-items: center; }
+.pace-wrap { position: relative; width: 92px; height: 92px; flex-shrink: 0; display: grid; place-items: center; }
+.pace-ring { position: absolute; inset: 0; border-radius: 50%; border: 3px dashed #4A5170; }
+.pace-dot { width: 84px; height: 84px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #7FE3D8, var(--teal-deep)); transform: scale(.45); }
+.pace-dot.hold { animation: pace-pulse 2.4s ease-in-out infinite; }
+.pace-dot.rest { background: radial-gradient(circle at 40% 35%, #9AA3C7, #4A5170); }
+.pace-dot.roll { width: 26px; height: 26px; transform: none; animation: pace-roll 4s linear infinite; }
+@keyframes pace-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(127, 227, 216, .5); } 50% { box-shadow: 0 0 0 8px rgba(127, 227, 216, 0); } }
+@keyframes pace-roll { from { transform: rotate(0deg) translateX(30px); } to { transform: rotate(360deg) translateX(30px); } }
+@media (prefers-reduced-motion: reduce) { .pace-dot { transition: none !important; animation: none !important; } }
+.stepguide .step-big { font-size: 18px; line-height: 1.45; margin: 0; min-height: 4.4em; }
+
 </style>
 </head>
 <body>
@@ -439,7 +454,10 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
       { id: 'abend', name: 'Abendroutine', pts: 15, times: 1, daily: true, active: true, kind: 'abend', icon: 'moon',
         hint: 'WC vor dem Schlafen und die Abend-Übung im Bett.' },
       { id: 'morgen', name: 'Morgen-Quest', pts: 10, times: 1, daily: true, active: true, kind: 'morgen', icon: 'bed',
-        hint: 'Nach trockener Nacht: Bett lüften und machen. Nach nasser Nacht: Bett abziehen (Bett-Held).' }
+        hint: 'Nach trockener Nacht: Bett lüften und machen. Nach nasser Nacht: Bett abziehen (Bett-Held).' },
+      // Nacht-Modul: Reaktion auf den Alarm. Bonus, zählt nicht zum Tagesziel; Verschlafen kostet nie etwas.
+      { id: 'alarm', name: 'Alarm-Held', pts: 15, times: 1, daily: true, active: true, kind: 'alarm', icon: 'sun', bonus: true,
+        hint: 'Der Alarm hat geklingelt und du hast reagiert: aufgewacht, ausgeschaltet, aufs WC.' }
     ],
     // Morgen-Quest mit XP oder «Bett-Held ohne XP». Gilt jeweils ab dem Datum «from».
     bettModes: [{ from: '0000-00-00', mode: 'xp' }],
@@ -450,6 +468,12 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     comeback: true,
     streakShare: 50,
     bossHp: 350,
+    // Wochen-Boss ab Version 7 (gilt ab bossV2From, frühere Wochen bleiben wie sie waren)
+    bossV2From: '2026-12-14',
+    bossAdaptive: true,      // Lebenspunkte nach dem Schaden der letzten zwei Wochen
+    bossLevel: 'normal',     // leicht | normal | schwer
+    bossHeal: true,          // verpasste Morgen-Quest heilt den Boss
+    bossMinis: true,         // nach frühem Sieg: Blitz-Wichtel bis Sonntag
     bossLoot: 'Seltenes Item + 15 Min. Bildschirmzeit',
     rewards: [
       { id: 'r1', level: 3, what: '30 Min. extra Bildschirmzeit' },
@@ -480,10 +504,12 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     if (!Array.isArray(out.bettModes) || !out.bettModes.length) out.bettModes = d.bettModes;
     // Umstellung von Version 2: Bett-Held (20 XP nach nasser Nacht) wird zur Morgen-Quest (10 XP)
     if (!out.quests.some((q) => q.kind === 'morgen')) {
-      const m = d.quests.find((q) => q.kind === 'morgen');
+      const m = JSON.parse(JSON.stringify(DEFAULT_SETTINGS.quests.find((q) => q.kind === 'morgen')));
       const i = out.quests.findIndex((q) => q.kind === 'bett');
       if (i >= 0) out.quests.splice(i, 1, m); else out.quests.push(m);
     }
+    // Version 7: Nacht-Modul (Alarm-Held) ergänzen
+    if (!out.quests.some((q) => q.kind === 'alarm')) out.quests = out.quests.concat([JSON.parse(JSON.stringify(DEFAULT_SETTINGS.quests.find((q) => q.kind === 'alarm')))]);
     return out;
   }
   function bettModeOn(s, day) {
@@ -492,7 +518,9 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     return m;
   }
   function currentBettMode(s) { const l = (s.bettModes || []).slice().sort((a, b) => (a.from < b.from ? -1 : 1)); return l.length ? l[l.length - 1].mode : 'xp'; }
-  const questCounts = (s, q) => q.active && q.daily && !(q.kind === 'morgen' && currentBettMode(s) === 'ohneXP');
+  const questCounts = (s, q) => q.active && q.daily && !q.bonus && !(q.kind === 'morgen' && currentBettMode(s) === 'ohneXP');
+  const BOSS_FACTOR = { leicht: 0.75, normal: 0.9, schwer: 1.0 };
+  const MINI_REWARD = { holz: 3, stein: 3 };
 
   const CURRENCY = { xp: 'XP', stern: 'Sterne', herz: 'Herzen' };
 
@@ -722,10 +750,44 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
       return Math.max(50, Math.round((s.bossHp * avail) / 7 / 10) * 10);
     };
     const nHelpers = () => Object.keys(helpers).length;
-    const newBoss = (wk) => ({ week: wk, hp: bossHpFor(wk), dmg: 0, dealt: 0, perDay: [0, 0, 0, 0, 0, 0, 0], defeated: null, auto: false, hits: [] });
+    const v2 = (wk) => wk >= (s.bossV2From || '9999');
+    // Schaden einer perfekten Woche (mit Helfer-Bonus): mit perfekter Woche ist der Boss immer zu schaffen
+    const perfectRaw = () => s.quests.filter((q) => questCounts(s, q)).reduce((t, q) => t + (q.pts + nHelpers()) * q.times * (q.daysPerWeek || 7), 0);
+    const round10 = (n) => Math.round(n / 10) * 10;
+    function adaptiveHp(wk) {
+      const prev = [addDays(wk, -7), addDays(wk, -14)].map((w) => bosses[w]).filter((b) => b && b.full && b.hp);
+      if (!prev.length) return { hp: s.bossHp, avg: null };
+      const avg = prev.reduce((t, b) => t + b.raw, 0) / prev.length;
+      const f = BOSS_FACTOR[s.bossLevel] || BOSS_FACTOR.normal;
+      const hp = Math.max(150, Math.min(round10(perfectRaw() * 0.95), round10(avg * f)));
+      return { hp, avg: Math.round(avg) };
+    }
+    const newBoss = (wk) => {
+      let hp = bossHpFor(wk), avg = null;
+      const full = hp === s.bossHp;
+      if (v2(wk) && hp && full && s.bossAdaptive) { const a = adaptiveHp(wk); hp = a.hp; avg = a.avg; }
+      const prevB = bosses[addDays(wk, -7)];
+      return { week: wk, hp, baseHp: s.bossHp, avg, prevHp: prevB ? prevB.hp : null, full, v2: v2(wk), dmg: 0, raw: 0, dealt: 0, heal: 0, heals: [],
+        perDay: [0, 0, 0, 0, 0, 0, 0], defeated: null, auto: false, hits: [],
+        minisOn: v2(wk) && !!s.bossMinis, miniHp: Math.max(30, round10(hp / 7)), miniDmg: 0, miniDealt: 0, miniCur: 0, minis: 0, miniAuto: 0 };
+    };
+    const hpEff = (b) => b.hp + (b.heal || 0);
+    function miniHit(b, n) {
+      // Schaden an Blitz-Wichteln: jeder besiegte Wichtel bringt Holz und Stein
+      let left = Math.min(n, b.miniDmg - b.miniDealt);
+      let wonNow = 0;
+      while (left > 0) {
+        const take = Math.min(left, b.miniHp - b.miniCur);
+        b.miniCur += take; b.miniDealt += take; left -= take;
+        if (b.miniCur >= b.miniHp) { b.minis++; b.miniCur = 0; wonNow++; holz += MINI_REWARD.holz; stein += MINI_REWARD.stein; }
+      }
+      return wonNow;
+    }
     function winBoss(b, ts, day) {
       b.defeated = ts;
-      b.dealt = Math.max(b.dealt, b.hp);
+      b.dealt = Math.max(b.dealt, hpEff(b));
+      b.defeatedDay = day;
+      if (b.minisOn) b.miniDmg += Math.max(0, b.dmg - hpEff(b));   // Überschuss geht an die Wichtel
       wins.push({ week: b.week, ts, day });
       kristall += 1 + (helpers.splitti ? 3 : 0);
       addFound(BOSS_ITEMS[(wins.length - 1) % BOSS_ITEMS.length], ts);
@@ -736,15 +798,38 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
         const b = bosses[wk];
         if (b.closed || addDays(wk, 7) > beforeDay) return;
         b.closed = true;
-        if (!b.defeated && b.hp && b.dmg >= b.hp) {
-          const end = parseDay(addDays(wk, 6)); end.setHours(23, 30, 0, 0);
+        const end = parseDay(addDays(wk, 6)); end.setHours(23, 30, 0, 0);
+        if (!b.defeated && b.hp && b.dmg >= hpEff(b)) {
           b.auto = true;
           winBoss(b, end.toISOString(), addDays(wk, 6));
         }
+        // Nicht eingesetzte Kraft gegen Wichtel wird ebenfalls eingesetzt
+        if (b.defeated && b.minisOn && b.miniDmg > b.miniDealt) b.miniAuto += miniHit(b, b.miniDmg - b.miniDealt);
       });
     }
 
+    // Verpasste Morgen-Quest heilt den Boss (Tag wird beim ersten Eintrag eines späteren Tages abgeschlossen)
+    const morgenQ = s.quests.find((q) => q.kind === 'morgen' && q.active);
+    const morgenDone = {};
+    const evById = {};
+    evs.forEach((e) => { evById[e.id] = e; });
+    counted.forEach((c, id) => { if (c.q.kind === 'morgen') { const e = evById[id]; if (e) morgenDone[e.day] = true; } });
+    let healFrom = s.bossV2From && s.bossV2From > start ? s.bossV2From : start;
+    function closeDays(beforeDay) {
+      while (healFrom < beforeDay) {
+        const d = healFrom;
+        healFrom = addDays(healFrom, 1);
+        const wk = weekStart(d);
+        if (!s.bossHeal || !morgenQ || !v2(wk) || d < start || morgenDone[d] || bettModeOn(s, d) !== 'xp') continue;
+        if (!bosses[wk]) bosses[wk] = newBoss(wk);
+        const b = bosses[wk];
+        if (!b.hp || b.defeated) continue;
+        b.heal += morgenQ.pts; b.heals.push({ day: d, n: morgenQ.pts });
+      }
+    }
+
     evs.forEach((e) => {
+      closeDays(e.day);
       closeWeeks(e.day);
       if (e.type === 'quest') {
         const c = counted.get(e.id);
@@ -766,10 +851,14 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
         if (!b.hp) { log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'quest', name: c.q.name, pts: c.pts, double: c.double, levelUp: levelFor(xp, s).level > lvlBefore ? levelFor(xp, s).level : 0, by: e.by }); return; }
         let dmg = c.pts + nHelpers();
         if (heroStageFor(lvlBefore, s.goalLevel) >= 3 && weekday(e.day) === 6) dmg *= 2;
+        b.raw += dmg;
         if (!b.defeated) {
           b.dmg += dmg;
           b.perDay[weekday(e.day)] += dmg;
           b.hits.push({ name: c.q.name, dmg });
+        } else if (b.minisOn) {
+          b.miniDmg += dmg;
+          b.perDay[weekday(e.day)] += dmg;
         }
         const lvlAfter = levelFor(xp, s).level;
         log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'quest', name: c.q.name, pts: c.pts, double: c.double, levelUp: lvlAfter > lvlBefore ? lvlAfter : 0, by: e.by });
@@ -777,11 +866,13 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
         // Das Kind setzt die gesammelte Schlagkraft selbst ein (Boss-Kampf zum Antippen)
         const wk = weekStart(e.day);
         const b = bosses[wk];
-        if (!b || !b.hp || b.defeated) return;
-        const n = Math.min(Math.max(0, Math.floor(e.n || 0)), Math.min(b.dmg, b.hp) - b.dealt);
+        if (!b || !b.hp) return;
+        const want = Math.max(0, Math.floor(e.n || 0));
+        if (b.defeated) { if (b.minisOn && !b.closed) miniHit(b, want); return; }
+        const n = Math.min(want, Math.min(b.dmg, hpEff(b)) - b.dealt);
         if (n <= 0) return;
         b.dealt += n;
-        if (b.dealt >= b.hp) winBoss(b, e.ts, e.day);
+        if (b.dealt >= hpEff(b)) winBoss(b, e.ts, e.day);
       } else if (e.type === 'collect') {
         const n = Math.max(0, Math.floor(e.n || 0));
         if (e.res === 'holz') { const m = Math.min(n, fieldHolz); fieldHolz -= m; holz += m; }
@@ -826,6 +917,7 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
       }
     });
 
+    closeDays(today);
     closeWeeks(today);
     // Level
     const lv = levelFor(xp, s);
@@ -869,8 +961,11 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     // Boss dieser Woche
     const wkNow = weekStart(today);
     const bossNow = bosses[wkNow] || newBoss(wkNow);
-    bossNow.charge = bossNow.defeated ? 0 : Math.max(0, Math.min(bossNow.dmg, bossNow.hp) - bossNow.dealt);
-    bossNow.left = Math.max(0, bossNow.hp - bossNow.dealt);
+    bossNow.hpEff = hpEff(bossNow);
+    bossNow.charge = bossNow.defeated ? 0 : Math.max(0, Math.min(bossNow.dmg, bossNow.hpEff) - bossNow.dealt);
+    bossNow.left = Math.max(0, bossNow.hpEff - bossNow.dealt);
+    bossNow.mini = bossNow.defeated && bossNow.minisOn ? { hp: bossNow.miniHp, left: bossNow.miniHp - bossNow.miniCur, count: bossNow.minis, charge: Math.max(0, bossNow.miniDmg - bossNow.miniDealt), reward: MINI_REWARD } : null;
+    bossNow.lastHeal = bossNow.heals.length ? bossNow.heals[bossNow.heals.length - 1] : null;
     bossNow.waiting = !bossNow.hp;
     bossNow.arrives = addDays(wkNow, 7);
 
@@ -1553,6 +1648,7 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     kiesel: { rows: ['...oooooo...', '..osssssso..', '..swksswks..', '..ssssssss..', '..stssssts..', '..sssttsss..', '..ssssssss..', '..tttttttt..', '..t.t..t.t..'], pal: { o: '#C7C7C7', s: '#9E9E9E', t: '#6F6F6F' } },
     wispel: { rows: ['....cccc....', '...cccccc...', '..cccccccc..', '..cwkccwkc..', '..cccccccc..', '..ccckkccc..', '..cccccccc..', '...cccccccb.', '....bcccbb..', '.....bb.b...'], pal: { c: '#FFFFFF', b: '#9FC6E8' } },
     splitti: { rows: ['.....z......', '....zvz.....', '...zvvvz....', '..zvvvvvz...', '..vwkvwkv...', '..vvvvvvv...', '..vvvkvvv...', '..uvvvvvu...', '...uvvvu....', '....uuu.....', '....u.u.....'], pal: { z: '#E0DBFF', v: '#9B8CFF', u: '#6C5CE7' } },
+    wichtel: { rows: ['...wwww.....', '..wwwwww....', '.wwkwwkww...', '.wwwwwwww...', '..wwmmww....', '...wwww..y..', '....yy..yy..', '...yy...y...'], pal: { w: '#C9D3EE', k: '#1A1D29', m: '#5B6488', y: '#FFD166' } },
     golem: { rows: ['..k.kkkk.k..', '..kkggggkk..', '..gyggggyg..', '..gggggggg..', '.ggGGggGGgg.', 'gggggggggggg', 'gg.gggggg.gg', 'gg.gGGGGg.gg', '...gg..gg...', '...gg..gg...', '..ggg..ggg..'], pal: { g: '#7C86AD', G: '#5B6488', y: '#FFD166', k: '#C9CFE6' } }
   };
 
@@ -2922,6 +3018,7 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     ff: '<path d="M4 6l7 6-7 6zM13 6l7 6-7 6z" fill="currentColor"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/>',
     note: '<path d="M5 4h10l4 4v12H5zM15 4v4h4M8 12h8M8 16h6"/>'
   };
   function icon(name, size) {
@@ -3604,6 +3701,26 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
       (q.complete ? '<span>erledigt</span>' : '<span class="reward">' + gainText(q) + '</span>') + '</div>' +
       (q.hint && !q.complete ? '<div class="tiny dim" style="margin-top:3px">' + esc(q.hint) + '</div>' : '') + '</div>' + btn + '</div>';
   }
+  /* Nacht-Modul: Hat der Alarm geklingelt? Nur Bonus, nie Abzug. */
+  const ALARM_STEPS = [
+    { k: 'wach', t: 'Ich bin aufgewacht', need: true },
+    { k: 'aus', t: 'Alarm selbst ausgeschaltet' },
+    { k: 'wc', t: 'Aufs WC gegangen' },
+    { k: 'bett', t: 'Wieder ins Bett' }
+  ];
+  function alarmCard() {
+    const st = App.st;
+    const q = st.questsToday.find((x) => x.kind === 'alarm');
+    if (!q) return '';
+    if (q.complete) return '<div class="banner violet">' + icon('star', 20) + '<div class="grow"><b>Alarm-Held!</b> Du bist aufgewacht und hast reagiert. Stark.</div></div>';
+    const no = (App.data.prefs || {}).alarmNo;
+    if (no === st.today) return '';
+    return '<section class="blk night" aria-labelledby="a-h"><div class="h3" id="a-h">Hat der Alarm geklingelt?</div>' +
+      '<p class="small muted">Wenn ja und du aufgewacht bist: Bonus +' + q.nextPts + ' ' + st.unit + '.</p><div class="choices">' +
+      '<button class="btn violet" data-act="sheet" data-kind="alarm">' + icon('bell', 20) + ' Ja</button>' +
+      '<button class="btn" data-act="alarm-no">Nein</button></div></section>';
+  }
+
   function viewHeute() {
     const st = App.st, s = st.settings;
     let h = '<div class="stack">' + pushCard();
@@ -3617,6 +3734,7 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
         (st.nightToday.dry ? 'Trockene Nacht! Stark.' : 'Nacht eingetragen. Dein Fortschritt bleibt, wie er ist.') +
         '</div><button class="btn sm ghost" data-act="night-undo">ändern</button></div>';
     }
+    h += alarmCard();
     if (st.comebackPending) h += '<div class="banner violet">' + icon('star', 20) + '<div>Comeback-Bonus! Deine nächste Quest zählt doppelt.</div></div>';
     const need = Math.ceil(st.streakNeed);
     const left = Math.max(0, need - st.todayPts);
@@ -3624,8 +3742,8 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
       '<div class="small muted">' + (st.todayOk ? 'Serien-Tag geschafft. Die Serie läuft: ' + st.streak + (st.streak === 1 ? ' Tag.' : ' Tage.') : 'Noch ' + left + ' ' + st.unit + ' bis zum Serien-Tag.') + '</div></div>' +
       '<div class="q-ico" style="color:var(--ember)">' + icon('flame', 24) + '</div></section>';
     h += '<div class="sec-h">Quests heute</div>';
-    h += st.questsToday.filter((q) => q.daily).map(questRow).join('');
-    const extra = st.questsToday.filter((q) => !q.daily);
+    h += st.questsToday.filter((q) => q.daily && q.kind !== 'alarm').map(questRow).join('');
+    const extra = st.questsToday.filter((q) => !q.daily && q.kind !== 'alarm');
     if (extra.length) h += '<div class="sec-h">Bei Bedarf</div>' + extra.map(questRow).join('');
     if (st.bettMode === 'ohneXP' && st.nightToday && !st.nightToday.dry) {
       h += '<div class="sec-h">Bei Bedarf</div><div class="blk quest' + (st.bettToday ? ' done' : '') + '"><div class="q-ico">' + icon('bed', 22) + '</div><div class="grow"><div class="q-name">Bett-Held: Bett abziehen</div><div class="q-meta"><span>' + (st.bettToday ? 'erledigt, stark!' : 'ohne Punkte, aber mit Feier') + '</span></div></div>' +
@@ -3757,23 +3875,49 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
         '<div class="h1">Sturm-Golem</div><p class="muted">Er zieht noch auf. Am Montag geht der erste Kampf los, dann jede Woche neu.</p></section>' +
         '<div class="banner teal">' + icon('star', 20) + '<div class="small">Bis dahin: Quests sammeln, Holz und Stein für die Leiter holen.</div></div></div>';
     }
-    const left = b.left != null ? b.left : Math.max(0, b.hp - b.dmg);
-    const pct = Math.round((left / b.hp) * 100);
+    const hpE = b.hpEff || b.hp;
+    const left = b.left != null ? b.left : Math.max(0, hpE - b.dmg);
+    const pct = Math.round((left / hpE) * 100);
     const days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
     const wd = E.weekday(st.today);
-    const max = Math.max(b.hp / 5, ...b.perDay, 1);
+    const max = Math.max(hpE / 5, ...b.perDay, 1);
+    const mini = b.mini;
     const hit = bossHitSize(b);
-    let h = '<div class="stack"><section class="blk stack" style="align-items:center;text-align:center">' +
-      '<button class="boss-tap' + (b.defeated ? ' down' : '') + '" data-act="boss-hit"' + (b.defeated || !b.charge ? ' aria-disabled="true"' : '') + ' aria-label="' + (b.defeated ? 'Sturm-Golem besiegt' : 'Auf den Sturm-Golem schlagen') + '">' +
-      '<canvas data-card="golem" data-block="cloud" data-px="8" data-locked="' + (b.defeated ? 1 : 0) + '" aria-hidden="true"></canvas></button>' +
-      '<div class="h1">Sturm-Golem</div>' +
-      '<div style="width:100%" class="stack"><div class="hp" role="progressbar" aria-label="Lebenspunkte des Bosses" aria-valuemin="0" aria-valuemax="' + b.hp + '" aria-valuenow="' + left + '"><i id="boss-hp" style="width:' + pct + '%"></i></div>' +
-      '<div class="row between small"><span class="px" id="boss-left" style="white-space:nowrap">' + left + ' / ' + b.hp + ' LP</span><span class="muted">Helfer-Bonus +' + b.helperBonus + ' pro Quest' + (b.sundayDouble ? ', So doppelt' : '') + '</span></div></div>' +
-      (b.defeated ? '<div class="banner teal" style="width:100%">' + icon('star', 20) + '<div>Besiegt! Beute: ' + esc(s.bossLoot) + '. Nächsten Montag kommt er zurück.</div></div>'
-        : '<div style="width:100%" class="stack"><div class="row between small"><b>Schlagkraft</b><span class="px" id="boss-charge">' + b.charge + '</span></div><div class="meter charge"><i id="boss-charge-bar" style="width:' + Math.round(Math.min(1, b.charge / Math.max(1, left)) * 100) + '%"></i></div>' +
-          '<p class="small muted" id="boss-tip">' + (b.charge ? 'Tippe auf den Golem! Jeder Schlag macht bis zu ' + hit + ' Schaden.' : 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.') + '</p></div>') +
-      '</section>';
-    if (!b.defeated) h += '<div class="banner">' + icon('star', 20) + '<div class="small">Quests laden die Schlagkraft auf, Schlagen verbraucht sie. Ist die Woche um und die Kraft reicht, gewinnst du automatisch.</div></div>';
+    let h = '<div class="stack">';
+    if (mini) {
+      // Golem besiegt: Blitz-Wichtel bis Sonntag
+      const mpct = Math.round((mini.left / mini.hp) * 100);
+      h += '<section class="blk stack" style="align-items:center;text-align:center">' +
+        '<div class="banner teal small" style="width:100%">' + icon('check', 18) + '<div><b>Sturm-Golem besiegt!</b> (' + fmtDayLong(b.defeatedDay || st.today) + ') Beute: ' + esc(s.bossLoot) + '</div></div>' +
+        '<button class="boss-tap" data-act="boss-hit"' + (!mini.charge ? ' aria-disabled="true"' : '') + ' aria-label="Auf den Blitz-Wichtel schlagen">' +
+        '<canvas data-card="wichtel" data-block="cloud" data-px="9" aria-hidden="true"></canvas></button>' +
+        '<div class="h1">Blitz-Wichtel ' + (mini.count + 1) + '</div><p class="small muted">Kleine Gegner bis Sonntag. Jeder besiegte Wichtel bringt ' + mini.reward.holz + ' Holz und ' + mini.reward.stein + ' Stein.</p>' +
+        '<div style="width:100%" class="stack"><div class="hp" role="progressbar" aria-label="Lebenspunkte des Wichtels" aria-valuemin="0" aria-valuemax="' + mini.hp + '" aria-valuenow="' + mini.left + '"><i id="boss-hp" style="width:' + mpct + '%"></i></div>' +
+        '<div class="row between small"><span class="px" id="boss-left" style="white-space:nowrap">' + mini.left + ' / ' + mini.hp + ' LP</span><span class="muted" id="mini-count">Wichtel besiegt: ' + mini.count + '</span></div></div>' +
+        '<div style="width:100%" class="stack"><div class="row between small"><b>Schlagkraft</b><span class="px" id="boss-charge">' + mini.charge + '</span></div><div class="meter charge"><i id="boss-charge-bar" style="width:' + Math.round(Math.min(1, mini.charge / Math.max(1, mini.left)) * 100) + '%"></i></div>' +
+        '<p class="small muted" id="boss-tip">' + (mini.charge ? 'Tippe auf den Wichtel!' : 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.') + '</p></div></section>';
+    } else {
+      h += '<section class="blk stack" style="align-items:center;text-align:center">' +
+        '<button class="boss-tap' + (b.defeated ? ' down' : '') + '" data-act="boss-hit"' + (b.defeated || !b.charge ? ' aria-disabled="true"' : '') + ' aria-label="' + (b.defeated ? 'Sturm-Golem besiegt' : 'Auf den Sturm-Golem schlagen') + '">' +
+        '<canvas data-card="golem" data-block="cloud" data-px="8" data-locked="' + (b.defeated ? 1 : 0) + '" aria-hidden="true"></canvas></button>' +
+        '<div class="h1">Sturm-Golem</div>' +
+        '<div style="width:100%" class="stack"><div class="hp" role="progressbar" aria-label="Lebenspunkte des Bosses" aria-valuemin="0" aria-valuemax="' + hpE + '" aria-valuenow="' + left + '"><i id="boss-hp" style="width:' + pct + '%"></i></div>' +
+        '<div class="row between small"><span class="px" id="boss-left" style="white-space:nowrap">' + left + ' / ' + hpE + ' LP</span><span class="muted">Helfer-Bonus +' + b.helperBonus + ' pro Quest' + (b.sundayDouble ? ', So doppelt' : '') + '</span></div></div>';
+      // Warum ist er so stark? (passt sich an)
+      if (b.v2 && b.avg && b.prevHp && b.hp !== b.prevHp) {
+        h += '<div class="banner ' + (b.hp > b.prevHp ? 'violet' : 'teal') + ' small" style="width:100%">' + icon('shield', 18) + '<div>' + (b.hp > b.prevHp
+          ? '<b>Der Golem ist diese Woche stärker:</b> ' + b.hp + ' LP statt ' + b.prevHp + '. Du warst zuletzt richtig stark unterwegs!'
+          : '<b>Der Golem ist diese Woche schwächer:</b> ' + b.hp + ' LP statt ' + b.prevHp + '. Du schaffst das!') + '</div></div>';
+      }
+      if (b.lastHeal && !b.defeated) {
+        h += '<div class="banner heal small" style="width:100%">' + icon('heart', 18) + '<div><b>+' + b.heal + ' LP geheilt</b> · ' + (b.heals.length === 1 ? 'Am ' + fmtDayLong(b.lastHeal.day) + ' wurde die Morgen-Quest nicht gemacht.' : 'An ' + b.heals.length + ' Tagen fehlte die Morgen-Quest.') + '</div></div>';
+      }
+      h += (b.defeated ? '<div class="banner teal" style="width:100%">' + icon('star', 20) + '<div>Besiegt! Beute: ' + esc(s.bossLoot) + '. Nächsten Montag kommt er zurück.</div></div>'
+          : '<div style="width:100%" class="stack"><div class="row between small"><b>Schlagkraft</b><span class="px" id="boss-charge">' + b.charge + '</span></div><div class="meter charge"><i id="boss-charge-bar" style="width:' + Math.round(Math.min(1, b.charge / Math.max(1, left)) * 100) + '%"></i></div>' +
+            '<p class="small muted" id="boss-tip">' + (b.charge ? 'Tippe auf den Golem! Jeder Schlag macht bis zu ' + hit + ' Schaden.' : 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.') + '</p></div>') +
+        '</section>';
+      if (!b.defeated) h += '<div class="banner">' + icon('star', 20) + '<div class="small">Quests laden die Schlagkraft auf, Schlagen verbraucht sie. Ist die Woche um und die Kraft reicht, gewinnst du automatisch.' + (b.minisOn ? ' Besiegst du den Golem vor Sonntag, kommen <b>Blitz-Wichtel</b> mit Extra-Holz und -Stein.' : '') + '</div></div>';
+    }
     h += '<div class="sec-h">Schaden diese Woche</div><section class="blk"><div class="week">' + days.map((d, i) =>
       '<div><div class="bar" aria-hidden="true"><i style="height:' + Math.round((b.perDay[i] / max) * 100) + '%"></i></div><span class="num">' + (b.perDay[i] || '–') + '</span><span class="' + (i === wd ? 'today' : '') + '">' + d + '</span></div>').join('') + '</div></section>';
     if (b.hits.length) {
@@ -3784,7 +3928,7 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     return h;
   }
 
-  function bossHitSize(b) { return Math.max(10, Math.round(b.hp / 10)); }
+  function bossHitSize(b) { return b.mini ? Math.max(10, Math.round(b.mini.hp / 3)) : Math.max(10, Math.round(b.hp / 10)); }
   /* ---------- Truhe ---------- */
   function viewTruhe() {
     const st = App.st;
@@ -3842,6 +3986,15 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
           '<button class="btn gold block" data-act="quest" data-id="morgen" data-close="1">Bett abgezogen · +' + mq.nextPts + ' ' + st.unit + '</button>'
           : !mq && !st.bettToday ? '<p class="muted small">Wenn du magst: Bett abziehen macht dich zum Bett-Helden.</p><button class="btn gold block" data-act="bett-held">Bett abgezogen</button>' : '') +
         '<button class="btn ghost block" data-act="sheet-close">Später</button>';
+    }
+    if (sh.kind === 'alarm') {
+      const q = st.questsToday.find((x) => x.kind === 'alarm');
+      const done = sh.done || {};
+      return '<div class="row between"><div class="h2">Alarm-Held</div>' + close + '</div>' +
+        '<p class="small muted">Was hast du gemacht, als der Alarm geklingelt hat? Tippe an, was stimmt.</p>' +
+        ALARM_STEPS.map((x) => '<button class="btn block' + (done[x.k] ? ' go' : '') + '" data-act="alarm-tick" data-k="' + x.k + '" aria-pressed="' + (done[x.k] ? 'true' : 'false') + '">' + icon(done[x.k] ? 'check' : 'plus', 20) + ' ' + x.t + '</button>').join('') +
+        '<button class="btn gold block" data-act="alarm-done"' + (done.wach && q && !q.complete ? '' : ' disabled') + '>Fertig · +' + (q ? q.nextPts : 15) + ' ' + st.unit + '</button>' +
+        '<p class="tiny dim">Nicht aufgewacht? Kein Problem, das kommt mit der Zeit. Dann tippe einfach auf Schliessen.</p>';
     }
     if (sh.kind === 'guide') return guideHtml(close);
     if (sh.kind === 'demo') return demoHtml(close);
@@ -4082,6 +4235,19 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
   A['sheet-close'] = () => { App.ui.sheet = null; renderOverlays(); };
   A['sheet-bg'] = (d, el, ev) => { if (ev.target === el) A['sheet-close'](); };
   A['abend-tick'] = (d) => { const sh = App.ui.sheet; sh.done[d.k] = !sh.done[d.k]; renderOverlays(); };
+  A['alarm-tick'] = (d) => { const sh = App.ui.sheet; sh.done[d.k] = !sh.done[d.k]; renderOverlays(); };
+  A['alarm-done'] = () => {
+    const sh = App.ui.sheet;
+    const q = App.st.questsToday.find((x) => x.kind === 'alarm');
+    if (!q || q.complete || !sh.done.wach) return;
+    const before = App.st;
+    const e = addEvent({ type: 'quest', questId: q.id, meta: { alarm: ALARM_STEPS.filter((x) => sh.done[x.k]).map((x) => x.k) } });
+    App.ui.sheet = null;
+    queueCelebrate({ title: 'Alarm-Held!', text: 'Du bist vom Alarm aufgewacht. Genau so trainiert dein Körper, nachts selbst aufzuwachen.', sprite: { kind: 'hero', stage: App.st.stage, color: App.st.settings.heroColor } });
+    render();
+    toast('+' + (App.st.xp - before.xp) + ' ' + App.st.unit + ' · Alarm-Held', e.id);
+  };
+  A['alarm-no'] = () => { savePrefs({ alarmNo: App.st.today }); render(); };
   A['abend-ex'] = (d) => { window.TQTraining.startSingle(d.ex); };
   A['abend-done'] = () => {
     const ex = App.plan.evening;
@@ -4121,8 +4287,10 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
   };
   A['boss-hit'] = (d, el) => {
     const b = App.st.boss;
-    if (b.defeated || !b.charge) { if (!b.defeated) toast('Keine Schlagkraft. Erledige eine Quest!'); return; }
-    const n = Math.min(b.charge, bossHitSize(b));
+    const target = b.mini || (b.defeated ? null : b);
+    if (!target) return;
+    if (!target.charge) { toast('Keine Schlagkraft. Erledige eine Quest!'); return; }
+    const n = Math.min(target.charge, bossHitSize(b), b.mini ? b.mini.left : target.charge);
     const before = App.st;
     const e = addEvent({ type: 'attack', n }, { quiet: true });
     const nb = App.st.boss;
@@ -4132,12 +4300,19 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
       const f = document.createElement('span'); f.className = 'dmg-float px'; f.textContent = '−' + n;
       f.style.left = (35 + Math.random() * 30) + '%'; btn.appendChild(f); setTimeout(() => f.remove(), 900);
     }
-    if (nb.defeated) { celebrateChanges(before, App.st, e); setTimeout(() => render(), 450); return; }
+    // Golem gerade besiegt, oder ein Wichtel gerade besiegt: feiern und neu zeichnen
+    if (!b.defeated && nb.defeated) { celebrateChanges(before, App.st, e); setTimeout(() => render(), 450); return; }
+    if (b.mini && nb.mini && nb.mini.count > b.mini.count) {
+      queueCelebrate({ title: 'Blitz-Wichtel besiegt!', text: 'Du bekommst ' + nb.mini.reward.holz + ' Holz und ' + nb.mini.reward.stein + ' Stein. Schon ' + nb.mini.count + (nb.mini.count === 1 ? ' Wichtel' : ' Wichtel') + ' diese Woche.', sprite: { kind: 'wichtel', block: 'cloud' } });
+      renderOverlays(); setTimeout(() => render(), 450); return;
+    }
+    const cur = nb.mini || nb;
+    const curHp = nb.mini ? nb.mini.hp : nb.hpEff;
     const set = (id, v) => { const x = document.getElementById(id); if (x) x.textContent = v; };
-    const bar = document.getElementById('boss-hp'); if (bar) bar.style.width = Math.round((nb.left / nb.hp) * 100) + '%';
-    const cb = document.getElementById('boss-charge-bar'); if (cb) cb.style.width = Math.round(Math.min(1, nb.charge / Math.max(1, nb.left)) * 100) + '%';
-    set('boss-left', nb.left + ' / ' + nb.hp + ' LP'); set('boss-charge', nb.charge);
-    if (!nb.charge) { set('boss-tip', 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.'); if (btn) btn.setAttribute('aria-disabled', 'true'); }
+    const bar = document.getElementById('boss-hp'); if (bar) bar.style.width = Math.round((cur.left / curHp) * 100) + '%';
+    const cb = document.getElementById('boss-charge-bar'); if (cb) cb.style.width = Math.round(Math.min(1, cur.charge / Math.max(1, cur.left)) * 100) + '%';
+    set('boss-left', cur.left + ' / ' + curHp + ' LP'); set('boss-charge', cur.charge);
+    if (!cur.charge) { set('boss-tip', 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.'); if (btn) btn.setAttribute('aria-disabled', 'true'); }
   };
 
   A['cave-leave'] = () => { if (window.Game) window.Game.leave(); };
@@ -4292,6 +4467,81 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     App.renderOverlays();
   };
 
+  /* ---------- Takt-Kreis (Blöcke B–E) und Schritt-Anleitung (Block A) ---------- */
+  // Phasen: [Text, Sekunden, Art] · Art: in (Kreis wächst), out (schrumpft), hold (bleibt gross), rest (bleibt klein), roll (Punkt kreist)
+  const HOLD = 'Oben bleiben · weiteratmen';
+  const lift = (up, keep, down, pause) => [[up, 4, 'in'], [keep || HOLD, 12, 'hold'], [down, 5, 'out'], [pause || 'Pause · ruhig atmen', 6, 'rest']];
+  const blink = [].concat(...Array.from({ length: 5 }, () => [['Hoch!', 1, 'in'], ['Los', 2, 'out']]), [['Ruhig atmen', 20, 'rest']]);
+  const PACE = {
+    B1: { reps: 10, ph: [['Einatmen durch die Nase · bis 4', 4, 'in'], ['Ausatmen wie durch einen Strohhalm · bis 6', 6, 'out']] },
+    B2: { reps: 6, ph: [['Einatmen · Rippen schieben die Hände weg', 4, 'in'], ['Ausatmen · Rippen werden schmal', 5, 'out']] },
+    B3: { reps: 3, ph: [['Einatmen und alles fest anspannen', 5, 'in'], ['Ausatmen · fallen lassen wie ein Sandsack', 8, 'out']], after: 'Jetzt 1 Minute ruhig liegen.' },
+    C1: { reps: 6, ph: [['Einatmen', 4, 'rest']].concat(lift('Ausatmen · Lift fährt hoch', null, 'Lift in den Keller · ganz loslassen', 'Pause · 3 ruhige Atemzüge')) },
+    C2: { reps: 2, ph: blink },
+    C3: { reps: 5, ph: lift('Ausatmen · Lift hoch, Sitzknochen-Mitte hebt sich', 'Halten · weiteratmen', 'Loslassen · Po wird breit und schwer') },
+    D1: { reps: 8, ph: [['Ausatmen · Rücken rund, Lift hoch', 5, 'in'], ['Einatmen · Rücken sanft hohl, loslassen', 5, 'out']] },
+    D2: { reps: 5, ph: lift('Ausatmen · Becken langsam heben', null, 'Wirbel für Wirbel ablegen', 'Unten ganz loslassen') },
+    D3: { reps: 5, ph: [['Ausatmen · Knie drücken, Lift hoch', 3, 'in'], ['Halten · weiteratmen', 5, 'hold'], ['Ganz lösen', 3, 'out'], ['Pause · 2 Atemzüge', 8, 'rest']] },
+    E1: { reps: 1, ph: [['Becken kreist · 5× links herum', 20, 'roll'], ['5× rechts herum', 20, 'roll'], ['5× vor und zurück', 20, 'roll']].concat(lift('Still sitzen · Lift hoch', 'Halten · weiteratmen', 'Ganz loslassen'), lift('Lift hoch', 'Halten · weiteratmen', 'Ganz loslassen'), lift('Lift hoch', 'Halten · weiteratmen', 'Ganz loslassen')) },
+    E2: { reps: 5, ph: lift('Ausatmen · Lift hoch, Becken heben', '3 Atemzüge halten · Ball bleibt ruhig', 'Langsam ablegen · ganz loslassen') },
+    E3: { reps: 5, ph: lift('Ausatmen · Beine anheben', '3 Atemzüge halten · weiteratmen', 'Langsam abstellen · alles loslassen', 'Pause') }
+  };
+  T.PACE = PACE;
+  function paceHtml(u, p) {
+    const pc = PACE[u.id];
+    if (!pc) return '';
+    const st = p.pc;
+    const label = !st ? 'Starte den Timer, dann zeigt dir der Kreis den Takt.' : st.done ? 'Alle Runden geschafft! ' + (pc.after || 'Ruhig weiteratmen.') : pc.ph[st.ph][0];
+    const n = st && !st.done ? 'Runde ' + (st.rep + 1) + ' von ' + pc.reps : pc.reps > 1 ? pc.reps + ' Runden' : '';
+    return '<div class="blk pacer" aria-live="polite"><div class="pace-wrap" aria-hidden="true"><div class="pace-ring"></div><div class="pace-dot" id="pace-dot"></div></div>' +
+      '<div class="grow stack" style="gap:4px"><div class="tiny muted">Takt</div><div class="h3" id="pace-l">' + esc(label) + '</div><div class="small muted" id="pace-n">' + n + '</div></div></div>';
+  }
+  function paceApply(instant) {
+    const p = App.ui.player;
+    if (!p || !p.pc) return;
+    const pc = PACE[p.list[p.i]];
+    const dot = document.getElementById('pace-dot');
+    const l = document.getElementById('pace-l'), n = document.getElementById('pace-n');
+    if (p.pc.done) {
+      if (dot) { dot.className = 'pace-dot'; dot.style.transition = 'transform 1.5s ease'; dot.style.transform = 'scale(.45)'; }
+      if (l) l.textContent = 'Alle Runden geschafft! ' + (pc.after || 'Ruhig weiteratmen.');
+      if (n) n.textContent = '';
+      return;
+    }
+    const ph = pc.ph[p.pc.ph];
+    if (l) l.textContent = ph[0];
+    if (n) n.textContent = 'Runde ' + (p.pc.rep + 1) + ' von ' + pc.reps;
+    if (!dot) return;
+    const big = ph[2] === 'in' || ph[2] === 'hold';
+    dot.className = 'pace-dot ' + ph[2];
+    dot.style.transition = instant ? 'none' : 'transform ' + ph[1] + 's ease-in-out';
+    dot.style.transform = ph[2] === 'roll' ? '' : 'scale(' + (big ? 1 : 0.45) + ')';
+  }
+  function paceStart(p) {
+    if (!PACE[p.list[p.i]]) return;
+    if (!p.pc || p.pc.done) p.pc = { rep: 0, ph: 0, left: PACE[p.list[p.i]].ph[0][1] };
+  }
+  function paceTick(p) {
+    const pc = PACE[p.list[p.i]];
+    if (!pc || !p.pc || p.pc.done) return;
+    p.pc.left -= 1;
+    if (p.pc.left > 0) return;
+    p.pc.ph += 1;
+    if (p.pc.ph >= pc.ph.length) { p.pc.ph = 0; p.pc.rep += 1; }
+    if (p.pc.rep >= pc.reps) { p.pc.done = true; if (navigator.vibrate) try { navigator.vibrate(80); } catch (e) { /* ignore */ } } else p.pc.left = pc.ph[p.pc.ph][1];
+    paceApply(false);
+  }
+  T.paceTick = paceTick;
+  function stepsHtml(u, p) {
+    if (u.block !== 'A') return '<ol class="steps">' + u.schritte.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>';
+    const i = Math.min(p.step || 0, u.schritte.length - 1), n = u.schritte.length;
+    return '<div class="blk stepguide stack"><div class="row between"><span class="tiny muted">Schritt ' + (i + 1) + ' von ' + n + '</span>' +
+      '<span class="progress-dots" aria-hidden="true">' + u.schritte.map((_, k) => '<i class="' + (k <= i ? 'on' : '') + '"></i>').join('') + '</span></div>' +
+      '<p class="step-big">' + esc(u.schritte[i]) + '</p><div class="row">' +
+      '<button class="btn sm" data-act="st-prev"' + (i === 0 ? ' disabled' : '') + ' aria-label="Vorheriger Schritt">' + icon('back', 16) + '</button>' +
+      '<button class="btn sm teal grow" data-act="st-next"' + (i === n - 1 ? ' disabled' : '') + '>' + (i === n - 1 ? 'Letzter Schritt' : 'Nächster Schritt') + ' ' + icon('next', 16) + '</button></div></div>';
+  }
+
   function ring(left, total) {
     const C = 2 * Math.PI * 32;
     const off = C * (1 - left / total);
@@ -4330,8 +4580,9 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
       '<div class="illu">' + u.bild_svg + '</div>' +
       '<div class="stack" style="gap:4px"><div class="h1" id="pl-t">' + esc(u.name) + '</div><p class="muted">' + esc(u.kurzanleitung) + '</p></div>' +
       (u.material.length ? '<div class="chips">' + u.material.map((m) => '<span class="chip">' + esc(m) + '</span>').join('') + '</div>' : '') +
-      '<ol class="steps">' + u.schritte.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' +
+      stepsHtml(u, p) +
       (u.hinweis ? '<div class="banner small"><div>' + esc(u.hinweis) + '</div></div>' : '') +
+      paceHtml(u, p) +
       '<div class="blk timer">' + ring(p.left, total) + '<div class="grow stack" style="gap:6px"><span class="small muted" id="ring-msg">' + (p.left === 0 ? 'Zeit um. Weiter, wenn du so weit bist.' : 'Etwa ' + u.dauer_min + ' Min. Der Timer hilft nur, du bestimmst das Tempo.') + '</span>' +
       '<button class="btn sm ' + (p.running ? '' : 'teal') + '" data-act="pl-timer">' + App.icon(p.running ? 'pause' : 'play', 16) + ' ' + (p.running ? 'Pause' : (p.left < total && p.left > 0 ? 'Weiter' : 'Timer starten')) + '</button></div></div>' +
       '</div><div class="full-foot"><button class="btn" data-act="pl-prev"' + (p.i === 0 ? ' disabled' : '') + '>' + App.icon('back', 18) + ' Zurück</button>' +
@@ -4362,6 +4613,7 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     const c = document.getElementById('pl-hero');
     if (c) window.World.drawCard(c, 'hero', { block: 'grass', stage: App.st.stage, color: App.st.settings.heroColor, px: 5 });
     startGate();
+    paceApply(true);
   };
 
   let timer = null, wake = null;
@@ -4374,13 +4626,16 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     const p = App.ui.player;
     if (!p) return stopTimer();
     p.left = Math.max(0, p.left - 1);
+    paceTick(p);
     const u = exById(p.list[p.i]);
     const total = u.dauer_min * 60;
     const C = 2 * Math.PI * 32;
     const arc = document.getElementById('ring-arc'), t = document.getElementById('ring-t');
     if (arc) arc.setAttribute('stroke-dashoffset', (C * (1 - p.left / total)).toFixed(1));
     if (t) t.textContent = Math.floor(p.left / 60) + ':' + String(p.left % 60).padStart(2, '0');
-    if (p.left === 0) { stopTimer(); App.renderOverlays(); }
+    // Zeit um: Takt läuft weiter, bis alle Runden geschafft sind
+    const pacing = p.pc && !p.pc.done;
+    if (p.left === 0 && !pacing) { stopTimer(); App.renderOverlays(); }
   }
 
   const A = App.actions;
@@ -4401,6 +4656,7 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     const p = App.ui.player;
     if (p.running) { stopTimer(); App.renderOverlays(); return; }
     if (p.left === 0) p.left = exById(p.list[p.i]).dauer_min * 60;
+    paceStart(p);
     p.running = true;
     clearInterval(timer);
     timer = setInterval(tick, 1000);
@@ -4413,11 +4669,14 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
     p.spent[p.i] = (p.spent[p.i] || 0) + (Date.now() - p.enter);
     p.enter = Date.now();
     p.i = i;
+    p.pc = null; p.step = 0;
     p.left = exById(p.list[i]).dauer_min * 60;
     App.renderOverlays();
     const body = document.getElementById('pl-body');
     if (body) body.scrollTop = 0;
   }
+  A['st-next'] = () => { const p = App.ui.player; const u = exById(p.list[p.i]); p.step = Math.min((p.step || 0) + 1, u.schritte.length - 1); App.renderOverlays(); };
+  A['st-prev'] = () => { const p = App.ui.player; p.step = Math.max(0, (p.step || 0) - 1); App.renderOverlays(); };
   A['pl-prev'] = () => { const p = App.ui.player; if (p.i > 0) goTo(p.i - 1); };
   A['pl-next'] = () => {
     const p = App.ui.player;
@@ -4712,8 +4971,13 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
 
     const wp = E.weeklyPossible(s);
     h += '<div class="sec-h">Wochen-Boss</div><section class="blk stack">' +
-      '<div class="row between wrap"><span class="lbl">Lebenspunkte</span>' + stepper('Lebenspunkte', s.bossHp + ' ' + unit, 'set-num', { key: 'bossHp', step: 10, min: 50, max: 5000 }) + '</div>' +
+      '<div class="row between"><div class="grow"><div class="h3">Passt sich an</div><div class="tiny muted">Lebenspunkte richten sich nach dem Schaden der letzten 1–2 Wochen. Gilt ab ' + fmtDay(s.bossV2From) + '</div></div>' + sw(s.bossAdaptive, 'set-bool', { key: 'bossAdaptive' }, 'Boss passt sich an') + '</div>' +
+      (s.bossAdaptive ? '<div class="field"><span class="lbl">Stärke</span>' + seg([['leicht', 'Leicht'], ['normal', 'Normal'], ['schwer', 'Schwer']], s.bossLevel, 'set-val', 'bossLevel') + '<p class="tiny muted">Leicht 75 %, Normal 90 %, Schwer 100 % vom Schnitt. Nie mehr als 95 % einer perfekten Woche.</p></div>' +
+        (App.st.boss && App.st.boss.v2 && App.st.boss.avg ? '<p class="tiny muted">Diese Woche: ' + App.st.boss.hp + ' ' + unit + ' (Schnitt zuletzt ' + App.st.boss.avg + ').</p>' : '') : '') +
+      '<div class="row between wrap"><span class="lbl">' + (s.bossAdaptive ? 'Startwert / ohne Verlauf' : 'Lebenspunkte') + '</span>' + stepper('Lebenspunkte', s.bossHp + ' ' + unit, 'set-num', { key: 'bossHp', step: 10, min: 50, max: 5000 }) + '</div>' +
       '<p class="tiny muted">≈ ' + (wp ? Math.round((s.bossHp / wp) * 100) : 0) + ' % einer perfekten Woche. Helfer geben +1 Schaden pro Quest. Nur Quests machen Schaden.</p>' +
+      '<div class="row between"><div class="grow"><div class="h3">Morgen-Quest vergessen heilt</div><div class="tiny muted">Fehlt die Morgen-Quest eines Tages, heilt der Boss um ihre Punkte. Eine nasse Nacht heilt nie.</div></div>' + sw(s.bossHeal, 'set-bool', { key: 'bossHeal' }, 'Heilung bei vergessener Morgen-Quest') + '</div>' +
+      '<div class="row between"><div class="grow"><div class="h3">Blitz-Wichtel</div><div class="tiny muted">Nach dem Sieg kommen bis Sonntag kleine Gegner. Je 3 Holz und 3 Stein.</div></div>' + sw(s.bossMinis, 'set-bool', { key: 'bossMinis' }, 'Blitz-Wichtel') + '</div>' +
       '<div class="field"><label for="f-loot">Beute bei Sieg</label><input class="input" id="f-loot" data-bind="bossLoot" value="' + esc(s.bossLoot) + '"></div></section>';
 
     h += '<div class="sec-h">Schatztruhe</div><section class="blk stack">';

@@ -137,6 +137,7 @@
     kiesel: { rows: ['...oooooo...', '..osssssso..', '..swksswks..', '..ssssssss..', '..stssssts..', '..sssttsss..', '..ssssssss..', '..tttttttt..', '..t.t..t.t..'], pal: { o: '#C7C7C7', s: '#9E9E9E', t: '#6F6F6F' } },
     wispel: { rows: ['....cccc....', '...cccccc...', '..cccccccc..', '..cwkccwkc..', '..cccccccc..', '..ccckkccc..', '..cccccccc..', '...cccccccb.', '....bcccbb..', '.....bb.b...'], pal: { c: '#FFFFFF', b: '#9FC6E8' } },
     splitti: { rows: ['.....z......', '....zvz.....', '...zvvvz....', '..zvvvvvz...', '..vwkvwkv...', '..vvvvvvv...', '..vvvkvvv...', '..uvvvvvu...', '...uvvvu....', '....uuu.....', '....u.u.....'], pal: { z: '#E0DBFF', v: '#9B8CFF', u: '#6C5CE7' } },
+    wichtel: { rows: ['...wwww.....', '..wwwwww....', '.wwkwwkww...', '.wwwwwwww...', '..wwmmww....', '...wwww..y..', '....yy..yy..', '...yy...y...'], pal: { w: '#C9D3EE', k: '#1A1D29', m: '#5B6488', y: '#FFD166' } },
     golem: { rows: ['..k.kkkk.k..', '..kkggggkk..', '..gyggggyg..', '..gggggggg..', '.ggGGggGGgg.', 'gggggggggggg', 'gg.gggggg.gg', 'gg.gGGGGg.gg', '...gg..gg...', '...gg..gg...', '..ggg..ggg..'], pal: { g: '#7C86AD', G: '#5B6488', y: '#FFD166', k: '#C9CFE6' } }
   };
 

@@ -255,8 +255,13 @@
 
     const wp = E.weeklyPossible(s);
     h += '<div class="sec-h">Wochen-Boss</div><section class="blk stack">' +
-      '<div class="row between wrap"><span class="lbl">Lebenspunkte</span>' + stepper('Lebenspunkte', s.bossHp + ' ' + unit, 'set-num', { key: 'bossHp', step: 10, min: 50, max: 5000 }) + '</div>' +
+      '<div class="row between"><div class="grow"><div class="h3">Passt sich an</div><div class="tiny muted">Lebenspunkte richten sich nach dem Schaden der letzten 1–2 Wochen. Gilt ab ' + fmtDay(s.bossV2From) + '</div></div>' + sw(s.bossAdaptive, 'set-bool', { key: 'bossAdaptive' }, 'Boss passt sich an') + '</div>' +
+      (s.bossAdaptive ? '<div class="field"><span class="lbl">Stärke</span>' + seg([['leicht', 'Leicht'], ['normal', 'Normal'], ['schwer', 'Schwer']], s.bossLevel, 'set-val', 'bossLevel') + '<p class="tiny muted">Leicht 75 %, Normal 90 %, Schwer 100 % vom Schnitt. Nie mehr als 95 % einer perfekten Woche.</p></div>' +
+        (App.st.boss && App.st.boss.v2 && App.st.boss.avg ? '<p class="tiny muted">Diese Woche: ' + App.st.boss.hp + ' ' + unit + ' (Schnitt zuletzt ' + App.st.boss.avg + ').</p>' : '') : '') +
+      '<div class="row between wrap"><span class="lbl">' + (s.bossAdaptive ? 'Startwert / ohne Verlauf' : 'Lebenspunkte') + '</span>' + stepper('Lebenspunkte', s.bossHp + ' ' + unit, 'set-num', { key: 'bossHp', step: 10, min: 50, max: 5000 }) + '</div>' +
       '<p class="tiny muted">≈ ' + (wp ? Math.round((s.bossHp / wp) * 100) : 0) + ' % einer perfekten Woche. Helfer geben +1 Schaden pro Quest. Nur Quests machen Schaden.</p>' +
+      '<div class="row between"><div class="grow"><div class="h3">Morgen-Quest vergessen heilt</div><div class="tiny muted">Fehlt die Morgen-Quest eines Tages, heilt der Boss um ihre Punkte. Eine nasse Nacht heilt nie.</div></div>' + sw(s.bossHeal, 'set-bool', { key: 'bossHeal' }, 'Heilung bei vergessener Morgen-Quest') + '</div>' +
+      '<div class="row between"><div class="grow"><div class="h3">Blitz-Wichtel</div><div class="tiny muted">Nach dem Sieg kommen bis Sonntag kleine Gegner. Je 3 Holz und 3 Stein.</div></div>' + sw(s.bossMinis, 'set-bool', { key: 'bossMinis' }, 'Blitz-Wichtel') + '</div>' +
       '<div class="field"><label for="f-loot">Beute bei Sieg</label><input class="input" id="f-loot" data-bind="bossLoot" value="' + esc(s.bossLoot) + '"></div></section>';
 
     h += '<div class="sec-h">Schatztruhe</div><section class="blk stack">';

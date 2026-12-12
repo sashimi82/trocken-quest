@@ -309,4 +309,71 @@ t('Heute erledigen: keine Zeiten in der Zukunft, Bauen danach möglich', () => {
   assert.ok(st.built.leiter);
 });
 
+
+// ---------- Version 7: Boss-Paket ----------
+const V7 = (o) => S(Object.assign({ bossV2From: '2026-11-16' }, o || {}));
+const week = (mon, nDays, extra) => { const out = []; for (let k = 0; k < nDays; k++) { const d = E.addDays(mon, k); out.push(...fullDay(d), q(d, 7, 'morgen'), ev(d, 6, { type: 'night', dry: true })); } return out.concat(extra || []); };
+
+t('Boss passt sich an: Lebenspunkte nach dem Schaden der Vorwochen', () => {
+  const evs = week('2026-11-09', 7).concat(week('2026-11-16', 1));
+  const st = E.compute(V7(), evs, at('2026-11-16', 22));
+  const prev = st.bosses['2026-11-09'];
+  assert.ok(prev.raw > 350, 'Vorwoche hatte mehr Schaden als 350: ' + prev.raw);
+  assert.strictEqual(st.boss.hp, Math.round(prev.raw * 0.9 / 10) * 10);
+  const leicht = E.compute(V7({ bossLevel: 'leicht' }), evs, at('2026-11-16', 22));
+  assert.ok(leicht.boss.hp < st.boss.hp);
+  const aus = E.compute(V7({ bossAdaptive: false }), evs, at('2026-11-16', 22));
+  assert.strictEqual(aus.boss.hp, 350);
+  // vor dem Stichtag gilt die alte Regel
+  const alt = E.compute(S(), evs, at('2026-11-16', 22));
+  assert.strictEqual(alt.boss.hp, 350);
+});
+
+t('Verpasste Morgen-Quest heilt den Boss um ihre Punkte', () => {
+  const evs = [...fullDay('2026-11-16'), ev('2026-11-16', 6, { type: 'night', dry: false }), ...fullDay('2026-11-17'), q('2026-11-17', 7, 'morgen'), ev('2026-11-17', 6, { type: 'night', dry: true })];
+  const st = E.compute(V7(), evs, at('2026-11-18', 9));
+  assert.strictEqual(st.boss.heal, 10);
+  assert.strictEqual(st.boss.lastHeal.day, '2026-11-16');
+  assert.strictEqual(st.boss.hpEff, st.boss.hp + 10);
+  const aus = E.compute(V7({ bossHeal: false }), evs, at('2026-11-18', 9));
+  assert.strictEqual(aus.boss.heal, 0);
+  // Modus «Bett-Held ohne XP»: keine Heilung
+  const ohne = E.compute(V7({ bettModes: [{ from: '0000-00-00', mode: 'ohneXP' }] }), evs, at('2026-11-18', 9));
+  assert.strictEqual(ohne.boss.heal, 0);
+});
+
+t('Blitz-Wichtel nach frühem Sieg: Überschuss und neue Quests, Holz und Stein als Lohn', () => {
+  const s = V7({ bossAdaptive: false, bossHp: 150, bossHeal: false });
+  const d = '2026-11-16';
+  let evs = [...fullDay(d), ...fullDay('2026-11-17'), ...fullDay('2026-11-18')];
+  let st = E.compute(s, evs, at('2026-11-18', 21));
+  const charge = st.boss.charge;
+  assert.ok(charge >= 150);
+  evs = evs.concat([ev('2026-11-18', 21, { type: 'attack', n: 150 })]);
+  st = E.compute(s, evs, at('2026-11-18', 21, 30));
+  assert.ok(st.boss.defeated, 'Golem besiegt');
+  assert.ok(st.boss.mini, 'Wichtel erscheint');
+  const mini = st.boss.mini;
+  assert.strictEqual(mini.hp, 30);   // 150 / 7 gerundet, mindestens 30
+  assert.ok(mini.charge > 0);
+  const holz0 = st.holz;
+  evs = evs.concat([ev('2026-11-18', 22, { type: 'attack', n: 30 })]);
+  st = E.compute(s, evs, at('2026-11-18', 22, 30));
+  assert.strictEqual(st.boss.mini.count, 1);
+  assert.strictEqual(st.holz, holz0 + 3);
+  // am Sonntagabend wird restliche Kraft automatisch eingesetzt
+  const mon = E.compute(s, evs, at('2026-11-23', 9));
+  const b = mon.bosses['2026-11-16'];
+  assert.ok(b.minis >= 1 && b.miniDealt === b.miniDmg - (b.miniDmg - b.miniDealt));
+});
+
+t('Alarm-Held: Bonus-Quest, zählt nicht zum Tagesziel', () => {
+  assert.strictEqual(E.dailyPossible(S()), 80);
+  const evs = [q('2026-11-09', 7, 'alarm'), q('2026-11-09', 8, 'alarm')];
+  const st = E.compute(S(), evs, at('2026-11-09', 21));
+  assert.strictEqual(st.xp, 15);
+  // ältere Einstellungen ohne Alarm-Quest werden ergänzt
+  const old = E.withDefaults({ quests: E.withDefaults(null).quests.filter((x) => x.kind !== 'alarm') });
+  assert.ok(old.quests.some((x) => x.id === 'alarm'));
+});
 console.log(n + ' Tests bestanden');

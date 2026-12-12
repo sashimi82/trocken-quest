@@ -42,6 +42,7 @@
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     ff: '<path d="M4 6l7 6-7 6zM13 6l7 6-7 6z" fill="currentColor"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/>',
     note: '<path d="M5 4h10l4 4v12H5zM15 4v4h4M8 12h8M8 16h6"/>'
   };
   function icon(name, size) {
@@ -724,6 +725,26 @@
       (q.complete ? '<span>erledigt</span>' : '<span class="reward">' + gainText(q) + '</span>') + '</div>' +
       (q.hint && !q.complete ? '<div class="tiny dim" style="margin-top:3px">' + esc(q.hint) + '</div>' : '') + '</div>' + btn + '</div>';
   }
+  /* Nacht-Modul: Hat der Alarm geklingelt? Nur Bonus, nie Abzug. */
+  const ALARM_STEPS = [
+    { k: 'wach', t: 'Ich bin aufgewacht', need: true },
+    { k: 'aus', t: 'Alarm selbst ausgeschaltet' },
+    { k: 'wc', t: 'Aufs WC gegangen' },
+    { k: 'bett', t: 'Wieder ins Bett' }
+  ];
+  function alarmCard() {
+    const st = App.st;
+    const q = st.questsToday.find((x) => x.kind === 'alarm');
+    if (!q) return '';
+    if (q.complete) return '<div class="banner violet">' + icon('star', 20) + '<div class="grow"><b>Alarm-Held!</b> Du bist aufgewacht und hast reagiert. Stark.</div></div>';
+    const no = (App.data.prefs || {}).alarmNo;
+    if (no === st.today) return '';
+    return '<section class="blk night" aria-labelledby="a-h"><div class="h3" id="a-h">Hat der Alarm geklingelt?</div>' +
+      '<p class="small muted">Wenn ja und du aufgewacht bist: Bonus +' + q.nextPts + ' ' + st.unit + '.</p><div class="choices">' +
+      '<button class="btn violet" data-act="sheet" data-kind="alarm">' + icon('bell', 20) + ' Ja</button>' +
+      '<button class="btn" data-act="alarm-no">Nein</button></div></section>';
+  }
+
   function viewHeute() {
     const st = App.st, s = st.settings;
     let h = '<div class="stack">' + pushCard();
@@ -737,6 +758,7 @@
         (st.nightToday.dry ? 'Trockene Nacht! Stark.' : 'Nacht eingetragen. Dein Fortschritt bleibt, wie er ist.') +
         '</div><button class="btn sm ghost" data-act="night-undo">ändern</button></div>';
     }
+    h += alarmCard();
     if (st.comebackPending) h += '<div class="banner violet">' + icon('star', 20) + '<div>Comeback-Bonus! Deine nächste Quest zählt doppelt.</div></div>';
     const need = Math.ceil(st.streakNeed);
     const left = Math.max(0, need - st.todayPts);
@@ -744,8 +766,8 @@
       '<div class="small muted">' + (st.todayOk ? 'Serien-Tag geschafft. Die Serie läuft: ' + st.streak + (st.streak === 1 ? ' Tag.' : ' Tage.') : 'Noch ' + left + ' ' + st.unit + ' bis zum Serien-Tag.') + '</div></div>' +
       '<div class="q-ico" style="color:var(--ember)">' + icon('flame', 24) + '</div></section>';
     h += '<div class="sec-h">Quests heute</div>';
-    h += st.questsToday.filter((q) => q.daily).map(questRow).join('');
-    const extra = st.questsToday.filter((q) => !q.daily);
+    h += st.questsToday.filter((q) => q.daily && q.kind !== 'alarm').map(questRow).join('');
+    const extra = st.questsToday.filter((q) => !q.daily && q.kind !== 'alarm');
     if (extra.length) h += '<div class="sec-h">Bei Bedarf</div>' + extra.map(questRow).join('');
     if (st.bettMode === 'ohneXP' && st.nightToday && !st.nightToday.dry) {
       h += '<div class="sec-h">Bei Bedarf</div><div class="blk quest' + (st.bettToday ? ' done' : '') + '"><div class="q-ico">' + icon('bed', 22) + '</div><div class="grow"><div class="q-name">Bett-Held: Bett abziehen</div><div class="q-meta"><span>' + (st.bettToday ? 'erledigt, stark!' : 'ohne Punkte, aber mit Feier') + '</span></div></div>' +
@@ -877,23 +899,49 @@
         '<div class="h1">Sturm-Golem</div><p class="muted">Er zieht noch auf. Am Montag geht der erste Kampf los, dann jede Woche neu.</p></section>' +
         '<div class="banner teal">' + icon('star', 20) + '<div class="small">Bis dahin: Quests sammeln, Holz und Stein für die Leiter holen.</div></div></div>';
     }
-    const left = b.left != null ? b.left : Math.max(0, b.hp - b.dmg);
-    const pct = Math.round((left / b.hp) * 100);
+    const hpE = b.hpEff || b.hp;
+    const left = b.left != null ? b.left : Math.max(0, hpE - b.dmg);
+    const pct = Math.round((left / hpE) * 100);
     const days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
     const wd = E.weekday(st.today);
-    const max = Math.max(b.hp / 5, ...b.perDay, 1);
+    const max = Math.max(hpE / 5, ...b.perDay, 1);
+    const mini = b.mini;
     const hit = bossHitSize(b);
-    let h = '<div class="stack"><section class="blk stack" style="align-items:center;text-align:center">' +
-      '<button class="boss-tap' + (b.defeated ? ' down' : '') + '" data-act="boss-hit"' + (b.defeated || !b.charge ? ' aria-disabled="true"' : '') + ' aria-label="' + (b.defeated ? 'Sturm-Golem besiegt' : 'Auf den Sturm-Golem schlagen') + '">' +
-      '<canvas data-card="golem" data-block="cloud" data-px="8" data-locked="' + (b.defeated ? 1 : 0) + '" aria-hidden="true"></canvas></button>' +
-      '<div class="h1">Sturm-Golem</div>' +
-      '<div style="width:100%" class="stack"><div class="hp" role="progressbar" aria-label="Lebenspunkte des Bosses" aria-valuemin="0" aria-valuemax="' + b.hp + '" aria-valuenow="' + left + '"><i id="boss-hp" style="width:' + pct + '%"></i></div>' +
-      '<div class="row between small"><span class="px" id="boss-left" style="white-space:nowrap">' + left + ' / ' + b.hp + ' LP</span><span class="muted">Helfer-Bonus +' + b.helperBonus + ' pro Quest' + (b.sundayDouble ? ', So doppelt' : '') + '</span></div></div>' +
-      (b.defeated ? '<div class="banner teal" style="width:100%">' + icon('star', 20) + '<div>Besiegt! Beute: ' + esc(s.bossLoot) + '. Nächsten Montag kommt er zurück.</div></div>'
-        : '<div style="width:100%" class="stack"><div class="row between small"><b>Schlagkraft</b><span class="px" id="boss-charge">' + b.charge + '</span></div><div class="meter charge"><i id="boss-charge-bar" style="width:' + Math.round(Math.min(1, b.charge / Math.max(1, left)) * 100) + '%"></i></div>' +
-          '<p class="small muted" id="boss-tip">' + (b.charge ? 'Tippe auf den Golem! Jeder Schlag macht bis zu ' + hit + ' Schaden.' : 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.') + '</p></div>') +
-      '</section>';
-    if (!b.defeated) h += '<div class="banner">' + icon('star', 20) + '<div class="small">Quests laden die Schlagkraft auf, Schlagen verbraucht sie. Ist die Woche um und die Kraft reicht, gewinnst du automatisch.</div></div>';
+    let h = '<div class="stack">';
+    if (mini) {
+      // Golem besiegt: Blitz-Wichtel bis Sonntag
+      const mpct = Math.round((mini.left / mini.hp) * 100);
+      h += '<section class="blk stack" style="align-items:center;text-align:center">' +
+        '<div class="banner teal small" style="width:100%">' + icon('check', 18) + '<div><b>Sturm-Golem besiegt!</b> (' + fmtDayLong(b.defeatedDay || st.today) + ') Beute: ' + esc(s.bossLoot) + '</div></div>' +
+        '<button class="boss-tap" data-act="boss-hit"' + (!mini.charge ? ' aria-disabled="true"' : '') + ' aria-label="Auf den Blitz-Wichtel schlagen">' +
+        '<canvas data-card="wichtel" data-block="cloud" data-px="9" aria-hidden="true"></canvas></button>' +
+        '<div class="h1">Blitz-Wichtel ' + (mini.count + 1) + '</div><p class="small muted">Kleine Gegner bis Sonntag. Jeder besiegte Wichtel bringt ' + mini.reward.holz + ' Holz und ' + mini.reward.stein + ' Stein.</p>' +
+        '<div style="width:100%" class="stack"><div class="hp" role="progressbar" aria-label="Lebenspunkte des Wichtels" aria-valuemin="0" aria-valuemax="' + mini.hp + '" aria-valuenow="' + mini.left + '"><i id="boss-hp" style="width:' + mpct + '%"></i></div>' +
+        '<div class="row between small"><span class="px" id="boss-left" style="white-space:nowrap">' + mini.left + ' / ' + mini.hp + ' LP</span><span class="muted" id="mini-count">Wichtel besiegt: ' + mini.count + '</span></div></div>' +
+        '<div style="width:100%" class="stack"><div class="row between small"><b>Schlagkraft</b><span class="px" id="boss-charge">' + mini.charge + '</span></div><div class="meter charge"><i id="boss-charge-bar" style="width:' + Math.round(Math.min(1, mini.charge / Math.max(1, mini.left)) * 100) + '%"></i></div>' +
+        '<p class="small muted" id="boss-tip">' + (mini.charge ? 'Tippe auf den Wichtel!' : 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.') + '</p></div></section>';
+    } else {
+      h += '<section class="blk stack" style="align-items:center;text-align:center">' +
+        '<button class="boss-tap' + (b.defeated ? ' down' : '') + '" data-act="boss-hit"' + (b.defeated || !b.charge ? ' aria-disabled="true"' : '') + ' aria-label="' + (b.defeated ? 'Sturm-Golem besiegt' : 'Auf den Sturm-Golem schlagen') + '">' +
+        '<canvas data-card="golem" data-block="cloud" data-px="8" data-locked="' + (b.defeated ? 1 : 0) + '" aria-hidden="true"></canvas></button>' +
+        '<div class="h1">Sturm-Golem</div>' +
+        '<div style="width:100%" class="stack"><div class="hp" role="progressbar" aria-label="Lebenspunkte des Bosses" aria-valuemin="0" aria-valuemax="' + hpE + '" aria-valuenow="' + left + '"><i id="boss-hp" style="width:' + pct + '%"></i></div>' +
+        '<div class="row between small"><span class="px" id="boss-left" style="white-space:nowrap">' + left + ' / ' + hpE + ' LP</span><span class="muted">Helfer-Bonus +' + b.helperBonus + ' pro Quest' + (b.sundayDouble ? ', So doppelt' : '') + '</span></div></div>';
+      // Warum ist er so stark? (passt sich an)
+      if (b.v2 && b.avg && b.prevHp && b.hp !== b.prevHp) {
+        h += '<div class="banner ' + (b.hp > b.prevHp ? 'violet' : 'teal') + ' small" style="width:100%">' + icon('shield', 18) + '<div>' + (b.hp > b.prevHp
+          ? '<b>Der Golem ist diese Woche stärker:</b> ' + b.hp + ' LP statt ' + b.prevHp + '. Du warst zuletzt richtig stark unterwegs!'
+          : '<b>Der Golem ist diese Woche schwächer:</b> ' + b.hp + ' LP statt ' + b.prevHp + '. Du schaffst das!') + '</div></div>';
+      }
+      if (b.lastHeal && !b.defeated) {
+        h += '<div class="banner heal small" style="width:100%">' + icon('heart', 18) + '<div><b>+' + b.heal + ' LP geheilt</b> · ' + (b.heals.length === 1 ? 'Am ' + fmtDayLong(b.lastHeal.day) + ' wurde die Morgen-Quest nicht gemacht.' : 'An ' + b.heals.length + ' Tagen fehlte die Morgen-Quest.') + '</div></div>';
+      }
+      h += (b.defeated ? '<div class="banner teal" style="width:100%">' + icon('star', 20) + '<div>Besiegt! Beute: ' + esc(s.bossLoot) + '. Nächsten Montag kommt er zurück.</div></div>'
+          : '<div style="width:100%" class="stack"><div class="row between small"><b>Schlagkraft</b><span class="px" id="boss-charge">' + b.charge + '</span></div><div class="meter charge"><i id="boss-charge-bar" style="width:' + Math.round(Math.min(1, b.charge / Math.max(1, left)) * 100) + '%"></i></div>' +
+            '<p class="small muted" id="boss-tip">' + (b.charge ? 'Tippe auf den Golem! Jeder Schlag macht bis zu ' + hit + ' Schaden.' : 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.') + '</p></div>') +
+        '</section>';
+      if (!b.defeated) h += '<div class="banner">' + icon('star', 20) + '<div class="small">Quests laden die Schlagkraft auf, Schlagen verbraucht sie. Ist die Woche um und die Kraft reicht, gewinnst du automatisch.' + (b.minisOn ? ' Besiegst du den Golem vor Sonntag, kommen <b>Blitz-Wichtel</b> mit Extra-Holz und -Stein.' : '') + '</div></div>';
+    }
     h += '<div class="sec-h">Schaden diese Woche</div><section class="blk"><div class="week">' + days.map((d, i) =>
       '<div><div class="bar" aria-hidden="true"><i style="height:' + Math.round((b.perDay[i] / max) * 100) + '%"></i></div><span class="num">' + (b.perDay[i] || '–') + '</span><span class="' + (i === wd ? 'today' : '') + '">' + d + '</span></div>').join('') + '</div></section>';
     if (b.hits.length) {
@@ -904,7 +952,7 @@
     return h;
   }
 
-  function bossHitSize(b) { return Math.max(10, Math.round(b.hp / 10)); }
+  function bossHitSize(b) { return b.mini ? Math.max(10, Math.round(b.mini.hp / 3)) : Math.max(10, Math.round(b.hp / 10)); }
   /* ---------- Truhe ---------- */
   function viewTruhe() {
     const st = App.st;
@@ -962,6 +1010,15 @@
           '<button class="btn gold block" data-act="quest" data-id="morgen" data-close="1">Bett abgezogen · +' + mq.nextPts + ' ' + st.unit + '</button>'
           : !mq && !st.bettToday ? '<p class="muted small">Wenn du magst: Bett abziehen macht dich zum Bett-Helden.</p><button class="btn gold block" data-act="bett-held">Bett abgezogen</button>' : '') +
         '<button class="btn ghost block" data-act="sheet-close">Später</button>';
+    }
+    if (sh.kind === 'alarm') {
+      const q = st.questsToday.find((x) => x.kind === 'alarm');
+      const done = sh.done || {};
+      return '<div class="row between"><div class="h2">Alarm-Held</div>' + close + '</div>' +
+        '<p class="small muted">Was hast du gemacht, als der Alarm geklingelt hat? Tippe an, was stimmt.</p>' +
+        ALARM_STEPS.map((x) => '<button class="btn block' + (done[x.k] ? ' go' : '') + '" data-act="alarm-tick" data-k="' + x.k + '" aria-pressed="' + (done[x.k] ? 'true' : 'false') + '">' + icon(done[x.k] ? 'check' : 'plus', 20) + ' ' + x.t + '</button>').join('') +
+        '<button class="btn gold block" data-act="alarm-done"' + (done.wach && q && !q.complete ? '' : ' disabled') + '>Fertig · +' + (q ? q.nextPts : 15) + ' ' + st.unit + '</button>' +
+        '<p class="tiny dim">Nicht aufgewacht? Kein Problem, das kommt mit der Zeit. Dann tippe einfach auf Schliessen.</p>';
     }
     if (sh.kind === 'guide') return guideHtml(close);
     if (sh.kind === 'demo') return demoHtml(close);
@@ -1202,6 +1259,19 @@
   A['sheet-close'] = () => { App.ui.sheet = null; renderOverlays(); };
   A['sheet-bg'] = (d, el, ev) => { if (ev.target === el) A['sheet-close'](); };
   A['abend-tick'] = (d) => { const sh = App.ui.sheet; sh.done[d.k] = !sh.done[d.k]; renderOverlays(); };
+  A['alarm-tick'] = (d) => { const sh = App.ui.sheet; sh.done[d.k] = !sh.done[d.k]; renderOverlays(); };
+  A['alarm-done'] = () => {
+    const sh = App.ui.sheet;
+    const q = App.st.questsToday.find((x) => x.kind === 'alarm');
+    if (!q || q.complete || !sh.done.wach) return;
+    const before = App.st;
+    const e = addEvent({ type: 'quest', questId: q.id, meta: { alarm: ALARM_STEPS.filter((x) => sh.done[x.k]).map((x) => x.k) } });
+    App.ui.sheet = null;
+    queueCelebrate({ title: 'Alarm-Held!', text: 'Du bist vom Alarm aufgewacht. Genau so trainiert dein Körper, nachts selbst aufzuwachen.', sprite: { kind: 'hero', stage: App.st.stage, color: App.st.settings.heroColor } });
+    render();
+    toast('+' + (App.st.xp - before.xp) + ' ' + App.st.unit + ' · Alarm-Held', e.id);
+  };
+  A['alarm-no'] = () => { savePrefs({ alarmNo: App.st.today }); render(); };
   A['abend-ex'] = (d) => { window.TQTraining.startSingle(d.ex); };
   A['abend-done'] = () => {
     const ex = App.plan.evening;
@@ -1241,8 +1311,10 @@
   };
   A['boss-hit'] = (d, el) => {
     const b = App.st.boss;
-    if (b.defeated || !b.charge) { if (!b.defeated) toast('Keine Schlagkraft. Erledige eine Quest!'); return; }
-    const n = Math.min(b.charge, bossHitSize(b));
+    const target = b.mini || (b.defeated ? null : b);
+    if (!target) return;
+    if (!target.charge) { toast('Keine Schlagkraft. Erledige eine Quest!'); return; }
+    const n = Math.min(target.charge, bossHitSize(b), b.mini ? b.mini.left : target.charge);
     const before = App.st;
     const e = addEvent({ type: 'attack', n }, { quiet: true });
     const nb = App.st.boss;
@@ -1252,12 +1324,19 @@
       const f = document.createElement('span'); f.className = 'dmg-float px'; f.textContent = '−' + n;
       f.style.left = (35 + Math.random() * 30) + '%'; btn.appendChild(f); setTimeout(() => f.remove(), 900);
     }
-    if (nb.defeated) { celebrateChanges(before, App.st, e); setTimeout(() => render(), 450); return; }
+    // Golem gerade besiegt, oder ein Wichtel gerade besiegt: feiern und neu zeichnen
+    if (!b.defeated && nb.defeated) { celebrateChanges(before, App.st, e); setTimeout(() => render(), 450); return; }
+    if (b.mini && nb.mini && nb.mini.count > b.mini.count) {
+      queueCelebrate({ title: 'Blitz-Wichtel besiegt!', text: 'Du bekommst ' + nb.mini.reward.holz + ' Holz und ' + nb.mini.reward.stein + ' Stein. Schon ' + nb.mini.count + (nb.mini.count === 1 ? ' Wichtel' : ' Wichtel') + ' diese Woche.', sprite: { kind: 'wichtel', block: 'cloud' } });
+      renderOverlays(); setTimeout(() => render(), 450); return;
+    }
+    const cur = nb.mini || nb;
+    const curHp = nb.mini ? nb.mini.hp : nb.hpEff;
     const set = (id, v) => { const x = document.getElementById(id); if (x) x.textContent = v; };
-    const bar = document.getElementById('boss-hp'); if (bar) bar.style.width = Math.round((nb.left / nb.hp) * 100) + '%';
-    const cb = document.getElementById('boss-charge-bar'); if (cb) cb.style.width = Math.round(Math.min(1, nb.charge / Math.max(1, nb.left)) * 100) + '%';
-    set('boss-left', nb.left + ' / ' + nb.hp + ' LP'); set('boss-charge', nb.charge);
-    if (!nb.charge) { set('boss-tip', 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.'); if (btn) btn.setAttribute('aria-disabled', 'true'); }
+    const bar = document.getElementById('boss-hp'); if (bar) bar.style.width = Math.round((cur.left / curHp) * 100) + '%';
+    const cb = document.getElementById('boss-charge-bar'); if (cb) cb.style.width = Math.round(Math.min(1, cur.charge / Math.max(1, cur.left)) * 100) + '%';
+    set('boss-left', cur.left + ' / ' + curHp + ' LP'); set('boss-charge', cur.charge);
+    if (!cur.charge) { set('boss-tip', 'Keine Schlagkraft mehr. Jede Quest lädt neue auf.'); if (btn) btn.setAttribute('aria-disabled', 'true'); }
   };
 
   A['cave-leave'] = () => { if (window.Game) window.Game.leave(); };

@@ -90,6 +90,81 @@
     App.renderOverlays();
   };
 
+  /* ---------- Takt-Kreis (Blöcke B–E) und Schritt-Anleitung (Block A) ---------- */
+  // Phasen: [Text, Sekunden, Art] · Art: in (Kreis wächst), out (schrumpft), hold (bleibt gross), rest (bleibt klein), roll (Punkt kreist)
+  const HOLD = 'Oben bleiben · weiteratmen';
+  const lift = (up, keep, down, pause) => [[up, 4, 'in'], [keep || HOLD, 12, 'hold'], [down, 5, 'out'], [pause || 'Pause · ruhig atmen', 6, 'rest']];
+  const blink = [].concat(...Array.from({ length: 5 }, () => [['Hoch!', 1, 'in'], ['Los', 2, 'out']]), [['Ruhig atmen', 20, 'rest']]);
+  const PACE = {
+    B1: { reps: 10, ph: [['Einatmen durch die Nase · bis 4', 4, 'in'], ['Ausatmen wie durch einen Strohhalm · bis 6', 6, 'out']] },
+    B2: { reps: 6, ph: [['Einatmen · Rippen schieben die Hände weg', 4, 'in'], ['Ausatmen · Rippen werden schmal', 5, 'out']] },
+    B3: { reps: 3, ph: [['Einatmen und alles fest anspannen', 5, 'in'], ['Ausatmen · fallen lassen wie ein Sandsack', 8, 'out']], after: 'Jetzt 1 Minute ruhig liegen.' },
+    C1: { reps: 6, ph: [['Einatmen', 4, 'rest']].concat(lift('Ausatmen · Lift fährt hoch', null, 'Lift in den Keller · ganz loslassen', 'Pause · 3 ruhige Atemzüge')) },
+    C2: { reps: 2, ph: blink },
+    C3: { reps: 5, ph: lift('Ausatmen · Lift hoch, Sitzknochen-Mitte hebt sich', 'Halten · weiteratmen', 'Loslassen · Po wird breit und schwer') },
+    D1: { reps: 8, ph: [['Ausatmen · Rücken rund, Lift hoch', 5, 'in'], ['Einatmen · Rücken sanft hohl, loslassen', 5, 'out']] },
+    D2: { reps: 5, ph: lift('Ausatmen · Becken langsam heben', null, 'Wirbel für Wirbel ablegen', 'Unten ganz loslassen') },
+    D3: { reps: 5, ph: [['Ausatmen · Knie drücken, Lift hoch', 3, 'in'], ['Halten · weiteratmen', 5, 'hold'], ['Ganz lösen', 3, 'out'], ['Pause · 2 Atemzüge', 8, 'rest']] },
+    E1: { reps: 1, ph: [['Becken kreist · 5× links herum', 20, 'roll'], ['5× rechts herum', 20, 'roll'], ['5× vor und zurück', 20, 'roll']].concat(lift('Still sitzen · Lift hoch', 'Halten · weiteratmen', 'Ganz loslassen'), lift('Lift hoch', 'Halten · weiteratmen', 'Ganz loslassen'), lift('Lift hoch', 'Halten · weiteratmen', 'Ganz loslassen')) },
+    E2: { reps: 5, ph: lift('Ausatmen · Lift hoch, Becken heben', '3 Atemzüge halten · Ball bleibt ruhig', 'Langsam ablegen · ganz loslassen') },
+    E3: { reps: 5, ph: lift('Ausatmen · Beine anheben', '3 Atemzüge halten · weiteratmen', 'Langsam abstellen · alles loslassen', 'Pause') }
+  };
+  T.PACE = PACE;
+  function paceHtml(u, p) {
+    const pc = PACE[u.id];
+    if (!pc) return '';
+    const st = p.pc;
+    const label = !st ? 'Starte den Timer, dann zeigt dir der Kreis den Takt.' : st.done ? 'Alle Runden geschafft! ' + (pc.after || 'Ruhig weiteratmen.') : pc.ph[st.ph][0];
+    const n = st && !st.done ? 'Runde ' + (st.rep + 1) + ' von ' + pc.reps : pc.reps > 1 ? pc.reps + ' Runden' : '';
+    return '<div class="blk pacer" aria-live="polite"><div class="pace-wrap" aria-hidden="true"><div class="pace-ring"></div><div class="pace-dot" id="pace-dot"></div></div>' +
+      '<div class="grow stack" style="gap:4px"><div class="tiny muted">Takt</div><div class="h3" id="pace-l">' + esc(label) + '</div><div class="small muted" id="pace-n">' + n + '</div></div></div>';
+  }
+  function paceApply(instant) {
+    const p = App.ui.player;
+    if (!p || !p.pc) return;
+    const pc = PACE[p.list[p.i]];
+    const dot = document.getElementById('pace-dot');
+    const l = document.getElementById('pace-l'), n = document.getElementById('pace-n');
+    if (p.pc.done) {
+      if (dot) { dot.className = 'pace-dot'; dot.style.transition = 'transform 1.5s ease'; dot.style.transform = 'scale(.45)'; }
+      if (l) l.textContent = 'Alle Runden geschafft! ' + (pc.after || 'Ruhig weiteratmen.');
+      if (n) n.textContent = '';
+      return;
+    }
+    const ph = pc.ph[p.pc.ph];
+    if (l) l.textContent = ph[0];
+    if (n) n.textContent = 'Runde ' + (p.pc.rep + 1) + ' von ' + pc.reps;
+    if (!dot) return;
+    const big = ph[2] === 'in' || ph[2] === 'hold';
+    dot.className = 'pace-dot ' + ph[2];
+    dot.style.transition = instant ? 'none' : 'transform ' + ph[1] + 's ease-in-out';
+    dot.style.transform = ph[2] === 'roll' ? '' : 'scale(' + (big ? 1 : 0.45) + ')';
+  }
+  function paceStart(p) {
+    if (!PACE[p.list[p.i]]) return;
+    if (!p.pc || p.pc.done) p.pc = { rep: 0, ph: 0, left: PACE[p.list[p.i]].ph[0][1] };
+  }
+  function paceTick(p) {
+    const pc = PACE[p.list[p.i]];
+    if (!pc || !p.pc || p.pc.done) return;
+    p.pc.left -= 1;
+    if (p.pc.left > 0) return;
+    p.pc.ph += 1;
+    if (p.pc.ph >= pc.ph.length) { p.pc.ph = 0; p.pc.rep += 1; }
+    if (p.pc.rep >= pc.reps) { p.pc.done = true; if (navigator.vibrate) try { navigator.vibrate(80); } catch (e) { /* ignore */ } } else p.pc.left = pc.ph[p.pc.ph][1];
+    paceApply(false);
+  }
+  T.paceTick = paceTick;
+  function stepsHtml(u, p) {
+    if (u.block !== 'A') return '<ol class="steps">' + u.schritte.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>';
+    const i = Math.min(p.step || 0, u.schritte.length - 1), n = u.schritte.length;
+    return '<div class="blk stepguide stack"><div class="row between"><span class="tiny muted">Schritt ' + (i + 1) + ' von ' + n + '</span>' +
+      '<span class="progress-dots" aria-hidden="true">' + u.schritte.map((_, k) => '<i class="' + (k <= i ? 'on' : '') + '"></i>').join('') + '</span></div>' +
+      '<p class="step-big">' + esc(u.schritte[i]) + '</p><div class="row">' +
+      '<button class="btn sm" data-act="st-prev"' + (i === 0 ? ' disabled' : '') + ' aria-label="Vorheriger Schritt">' + icon('back', 16) + '</button>' +
+      '<button class="btn sm teal grow" data-act="st-next"' + (i === n - 1 ? ' disabled' : '') + '>' + (i === n - 1 ? 'Letzter Schritt' : 'Nächster Schritt') + ' ' + icon('next', 16) + '</button></div></div>';
+  }
+
   function ring(left, total) {
     const C = 2 * Math.PI * 32;
     const off = C * (1 - left / total);
@@ -128,8 +203,9 @@
       '<div class="illu">' + u.bild_svg + '</div>' +
       '<div class="stack" style="gap:4px"><div class="h1" id="pl-t">' + esc(u.name) + '</div><p class="muted">' + esc(u.kurzanleitung) + '</p></div>' +
       (u.material.length ? '<div class="chips">' + u.material.map((m) => '<span class="chip">' + esc(m) + '</span>').join('') + '</div>' : '') +
-      '<ol class="steps">' + u.schritte.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' +
+      stepsHtml(u, p) +
       (u.hinweis ? '<div class="banner small"><div>' + esc(u.hinweis) + '</div></div>' : '') +
+      paceHtml(u, p) +
       '<div class="blk timer">' + ring(p.left, total) + '<div class="grow stack" style="gap:6px"><span class="small muted" id="ring-msg">' + (p.left === 0 ? 'Zeit um. Weiter, wenn du so weit bist.' : 'Etwa ' + u.dauer_min + ' Min. Der Timer hilft nur, du bestimmst das Tempo.') + '</span>' +
       '<button class="btn sm ' + (p.running ? '' : 'teal') + '" data-act="pl-timer">' + App.icon(p.running ? 'pause' : 'play', 16) + ' ' + (p.running ? 'Pause' : (p.left < total && p.left > 0 ? 'Weiter' : 'Timer starten')) + '</button></div></div>' +
       '</div><div class="full-foot"><button class="btn" data-act="pl-prev"' + (p.i === 0 ? ' disabled' : '') + '>' + App.icon('back', 18) + ' Zurück</button>' +
@@ -160,6 +236,7 @@
     const c = document.getElementById('pl-hero');
     if (c) window.World.drawCard(c, 'hero', { block: 'grass', stage: App.st.stage, color: App.st.settings.heroColor, px: 5 });
     startGate();
+    paceApply(true);
   };
 
   let timer = null, wake = null;
@@ -172,13 +249,16 @@
     const p = App.ui.player;
     if (!p) return stopTimer();
     p.left = Math.max(0, p.left - 1);
+    paceTick(p);
     const u = exById(p.list[p.i]);
     const total = u.dauer_min * 60;
     const C = 2 * Math.PI * 32;
     const arc = document.getElementById('ring-arc'), t = document.getElementById('ring-t');
     if (arc) arc.setAttribute('stroke-dashoffset', (C * (1 - p.left / total)).toFixed(1));
     if (t) t.textContent = Math.floor(p.left / 60) + ':' + String(p.left % 60).padStart(2, '0');
-    if (p.left === 0) { stopTimer(); App.renderOverlays(); }
+    // Zeit um: Takt läuft weiter, bis alle Runden geschafft sind
+    const pacing = p.pc && !p.pc.done;
+    if (p.left === 0 && !pacing) { stopTimer(); App.renderOverlays(); }
   }
 
   const A = App.actions;
@@ -199,6 +279,7 @@
     const p = App.ui.player;
     if (p.running) { stopTimer(); App.renderOverlays(); return; }
     if (p.left === 0) p.left = exById(p.list[p.i]).dauer_min * 60;
+    paceStart(p);
     p.running = true;
     clearInterval(timer);
     timer = setInterval(tick, 1000);
@@ -211,11 +292,14 @@
     p.spent[p.i] = (p.spent[p.i] || 0) + (Date.now() - p.enter);
     p.enter = Date.now();
     p.i = i;
+    p.pc = null; p.step = 0;
     p.left = exById(p.list[i]).dauer_min * 60;
     App.renderOverlays();
     const body = document.getElementById('pl-body');
     if (body) body.scrollTop = 0;
   }
+  A['st-next'] = () => { const p = App.ui.player; const u = exById(p.list[p.i]); p.step = Math.min((p.step || 0) + 1, u.schritte.length - 1); App.renderOverlays(); };
+  A['st-prev'] = () => { const p = App.ui.player; p.step = Math.max(0, (p.step || 0) - 1); App.renderOverlays(); };
   A['pl-prev'] = () => { const p = App.ui.player; if (p.i > 0) goTo(p.i - 1); };
   A['pl-next'] = () => {
     const p = App.ui.player;

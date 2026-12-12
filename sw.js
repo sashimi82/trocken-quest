@@ -2,7 +2,7 @@
  * Die Seite selbst: zuerst aus dem Netz (immer die neuste Version), ohne Netz aus dem Zwischenspeicher.
  * Schriften und Symbole: aus dem Zwischenspeicher. Der gemeinsame Speicher (Supabase) wird nie zwischengespeichert.
  */
-const CACHE = 'tq-a329164175';
+const CACHE = 'tq-1571973a1d';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

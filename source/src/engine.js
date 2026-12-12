@@ -46,7 +46,10 @@
       { id: 'abend', name: 'Abendroutine', pts: 15, times: 1, daily: true, active: true, kind: 'abend', icon: 'moon',
         hint: 'WC vor dem Schlafen und die Abend-Übung im Bett.' },
       { id: 'morgen', name: 'Morgen-Quest', pts: 10, times: 1, daily: true, active: true, kind: 'morgen', icon: 'bed',
-        hint: 'Nach trockener Nacht: Bett lüften und machen. Nach nasser Nacht: Bett abziehen (Bett-Held).' }
+        hint: 'Nach trockener Nacht: Bett lüften und machen. Nach nasser Nacht: Bett abziehen (Bett-Held).' },
+      // Nacht-Modul: Reaktion auf den Alarm. Bonus, zählt nicht zum Tagesziel; Verschlafen kostet nie etwas.
+      { id: 'alarm', name: 'Alarm-Held', pts: 15, times: 1, daily: true, active: true, kind: 'alarm', icon: 'sun', bonus: true,
+        hint: 'Der Alarm hat geklingelt und du hast reagiert: aufgewacht, ausgeschaltet, aufs WC.' }
     ],
     // Morgen-Quest mit XP oder «Bett-Held ohne XP». Gilt jeweils ab dem Datum «from».
     bettModes: [{ from: '0000-00-00', mode: 'xp' }],
@@ -57,6 +60,12 @@
     comeback: true,
     streakShare: 50,
     bossHp: 350,
+    // Wochen-Boss ab Version 7 (gilt ab bossV2From, frühere Wochen bleiben wie sie waren)
+    bossV2From: '2026-12-14',
+    bossAdaptive: true,      // Lebenspunkte nach dem Schaden der letzten zwei Wochen
+    bossLevel: 'normal',     // leicht | normal | schwer
+    bossHeal: true,          // verpasste Morgen-Quest heilt den Boss
+    bossMinis: true,         // nach frühem Sieg: Blitz-Wichtel bis Sonntag
     bossLoot: 'Seltenes Item + 15 Min. Bildschirmzeit',
     rewards: [
       { id: 'r1', level: 3, what: '30 Min. extra Bildschirmzeit' },
@@ -87,10 +96,12 @@
     if (!Array.isArray(out.bettModes) || !out.bettModes.length) out.bettModes = d.bettModes;
     // Umstellung von Version 2: Bett-Held (20 XP nach nasser Nacht) wird zur Morgen-Quest (10 XP)
     if (!out.quests.some((q) => q.kind === 'morgen')) {
-      const m = d.quests.find((q) => q.kind === 'morgen');
+      const m = JSON.parse(JSON.stringify(DEFAULT_SETTINGS.quests.find((q) => q.kind === 'morgen')));
       const i = out.quests.findIndex((q) => q.kind === 'bett');
       if (i >= 0) out.quests.splice(i, 1, m); else out.quests.push(m);
     }
+    // Version 7: Nacht-Modul (Alarm-Held) ergänzen
+    if (!out.quests.some((q) => q.kind === 'alarm')) out.quests = out.quests.concat([JSON.parse(JSON.stringify(DEFAULT_SETTINGS.quests.find((q) => q.kind === 'alarm')))]);
     return out;
   }
   function bettModeOn(s, day) {
@@ -99,7 +110,9 @@
     return m;
   }
   function currentBettMode(s) { const l = (s.bettModes || []).slice().sort((a, b) => (a.from < b.from ? -1 : 1)); return l.length ? l[l.length - 1].mode : 'xp'; }
-  const questCounts = (s, q) => q.active && q.daily && !(q.kind === 'morgen' && currentBettMode(s) === 'ohneXP');
+  const questCounts = (s, q) => q.active && q.daily && !q.bonus && !(q.kind === 'morgen' && currentBettMode(s) === 'ohneXP');
+  const BOSS_FACTOR = { leicht: 0.75, normal: 0.9, schwer: 1.0 };
+  const MINI_REWARD = { holz: 3, stein: 3 };
 
   const CURRENCY = { xp: 'XP', stern: 'Sterne', herz: 'Herzen' };
 
@@ -329,10 +342,44 @@
       return Math.max(50, Math.round((s.bossHp * avail) / 7 / 10) * 10);
     };
     const nHelpers = () => Object.keys(helpers).length;
-    const newBoss = (wk) => ({ week: wk, hp: bossHpFor(wk), dmg: 0, dealt: 0, perDay: [0, 0, 0, 0, 0, 0, 0], defeated: null, auto: false, hits: [] });
+    const v2 = (wk) => wk >= (s.bossV2From || '9999');
+    // Schaden einer perfekten Woche (mit Helfer-Bonus): mit perfekter Woche ist der Boss immer zu schaffen
+    const perfectRaw = () => s.quests.filter((q) => questCounts(s, q)).reduce((t, q) => t + (q.pts + nHelpers()) * q.times * (q.daysPerWeek || 7), 0);
+    const round10 = (n) => Math.round(n / 10) * 10;
+    function adaptiveHp(wk) {
+      const prev = [addDays(wk, -7), addDays(wk, -14)].map((w) => bosses[w]).filter((b) => b && b.full && b.hp);
+      if (!prev.length) return { hp: s.bossHp, avg: null };
+      const avg = prev.reduce((t, b) => t + b.raw, 0) / prev.length;
+      const f = BOSS_FACTOR[s.bossLevel] || BOSS_FACTOR.normal;
+      const hp = Math.max(150, Math.min(round10(perfectRaw() * 0.95), round10(avg * f)));
+      return { hp, avg: Math.round(avg) };
+    }
+    const newBoss = (wk) => {
+      let hp = bossHpFor(wk), avg = null;
+      const full = hp === s.bossHp;
+      if (v2(wk) && hp && full && s.bossAdaptive) { const a = adaptiveHp(wk); hp = a.hp; avg = a.avg; }
+      const prevB = bosses[addDays(wk, -7)];
+      return { week: wk, hp, baseHp: s.bossHp, avg, prevHp: prevB ? prevB.hp : null, full, v2: v2(wk), dmg: 0, raw: 0, dealt: 0, heal: 0, heals: [],
+        perDay: [0, 0, 0, 0, 0, 0, 0], defeated: null, auto: false, hits: [],
+        minisOn: v2(wk) && !!s.bossMinis, miniHp: Math.max(30, round10(hp / 7)), miniDmg: 0, miniDealt: 0, miniCur: 0, minis: 0, miniAuto: 0 };
+    };
+    const hpEff = (b) => b.hp + (b.heal || 0);
+    function miniHit(b, n) {
+      // Schaden an Blitz-Wichteln: jeder besiegte Wichtel bringt Holz und Stein
+      let left = Math.min(n, b.miniDmg - b.miniDealt);
+      let wonNow = 0;
+      while (left > 0) {
+        const take = Math.min(left, b.miniHp - b.miniCur);
+        b.miniCur += take; b.miniDealt += take; left -= take;
+        if (b.miniCur >= b.miniHp) { b.minis++; b.miniCur = 0; wonNow++; holz += MINI_REWARD.holz; stein += MINI_REWARD.stein; }
+      }
+      return wonNow;
+    }
     function winBoss(b, ts, day) {
       b.defeated = ts;
-      b.dealt = Math.max(b.dealt, b.hp);
+      b.dealt = Math.max(b.dealt, hpEff(b));
+      b.defeatedDay = day;
+      if (b.minisOn) b.miniDmg += Math.max(0, b.dmg - hpEff(b));   // Überschuss geht an die Wichtel
       wins.push({ week: b.week, ts, day });
       kristall += 1 + (helpers.splitti ? 3 : 0);
       addFound(BOSS_ITEMS[(wins.length - 1) % BOSS_ITEMS.length], ts);
@@ -343,15 +390,38 @@
         const b = bosses[wk];
         if (b.closed || addDays(wk, 7) > beforeDay) return;
         b.closed = true;
-        if (!b.defeated && b.hp && b.dmg >= b.hp) {
-          const end = parseDay(addDays(wk, 6)); end.setHours(23, 30, 0, 0);
+        const end = parseDay(addDays(wk, 6)); end.setHours(23, 30, 0, 0);
+        if (!b.defeated && b.hp && b.dmg >= hpEff(b)) {
           b.auto = true;
           winBoss(b, end.toISOString(), addDays(wk, 6));
         }
+        // Nicht eingesetzte Kraft gegen Wichtel wird ebenfalls eingesetzt
+        if (b.defeated && b.minisOn && b.miniDmg > b.miniDealt) b.miniAuto += miniHit(b, b.miniDmg - b.miniDealt);
       });
     }
 
+    // Verpasste Morgen-Quest heilt den Boss (Tag wird beim ersten Eintrag eines späteren Tages abgeschlossen)
+    const morgenQ = s.quests.find((q) => q.kind === 'morgen' && q.active);
+    const morgenDone = {};
+    const evById = {};
+    evs.forEach((e) => { evById[e.id] = e; });
+    counted.forEach((c, id) => { if (c.q.kind === 'morgen') { const e = evById[id]; if (e) morgenDone[e.day] = true; } });
+    let healFrom = s.bossV2From && s.bossV2From > start ? s.bossV2From : start;
+    function closeDays(beforeDay) {
+      while (healFrom < beforeDay) {
+        const d = healFrom;
+        healFrom = addDays(healFrom, 1);
+        const wk = weekStart(d);
+        if (!s.bossHeal || !morgenQ || !v2(wk) || d < start || morgenDone[d] || bettModeOn(s, d) !== 'xp') continue;
+        if (!bosses[wk]) bosses[wk] = newBoss(wk);
+        const b = bosses[wk];
+        if (!b.hp || b.defeated) continue;
+        b.heal += morgenQ.pts; b.heals.push({ day: d, n: morgenQ.pts });
+      }
+    }
+
     evs.forEach((e) => {
+      closeDays(e.day);
       closeWeeks(e.day);
       if (e.type === 'quest') {
         const c = counted.get(e.id);
@@ -373,10 +443,14 @@
         if (!b.hp) { log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'quest', name: c.q.name, pts: c.pts, double: c.double, levelUp: levelFor(xp, s).level > lvlBefore ? levelFor(xp, s).level : 0, by: e.by }); return; }
         let dmg = c.pts + nHelpers();
         if (heroStageFor(lvlBefore, s.goalLevel) >= 3 && weekday(e.day) === 6) dmg *= 2;
+        b.raw += dmg;
         if (!b.defeated) {
           b.dmg += dmg;
           b.perDay[weekday(e.day)] += dmg;
           b.hits.push({ name: c.q.name, dmg });
+        } else if (b.minisOn) {
+          b.miniDmg += dmg;
+          b.perDay[weekday(e.day)] += dmg;
         }
         const lvlAfter = levelFor(xp, s).level;
         log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'quest', name: c.q.name, pts: c.pts, double: c.double, levelUp: lvlAfter > lvlBefore ? lvlAfter : 0, by: e.by });
@@ -384,11 +458,13 @@
         // Das Kind setzt die gesammelte Schlagkraft selbst ein (Boss-Kampf zum Antippen)
         const wk = weekStart(e.day);
         const b = bosses[wk];
-        if (!b || !b.hp || b.defeated) return;
-        const n = Math.min(Math.max(0, Math.floor(e.n || 0)), Math.min(b.dmg, b.hp) - b.dealt);
+        if (!b || !b.hp) return;
+        const want = Math.max(0, Math.floor(e.n || 0));
+        if (b.defeated) { if (b.minisOn && !b.closed) miniHit(b, want); return; }
+        const n = Math.min(want, Math.min(b.dmg, hpEff(b)) - b.dealt);
         if (n <= 0) return;
         b.dealt += n;
-        if (b.dealt >= b.hp) winBoss(b, e.ts, e.day);
+        if (b.dealt >= hpEff(b)) winBoss(b, e.ts, e.day);
       } else if (e.type === 'collect') {
         const n = Math.max(0, Math.floor(e.n || 0));
         if (e.res === 'holz') { const m = Math.min(n, fieldHolz); fieldHolz -= m; holz += m; }
@@ -433,6 +509,7 @@
       }
     });
 
+    closeDays(today);
     closeWeeks(today);
     // Level
     const lv = levelFor(xp, s);
@@ -476,8 +553,11 @@
     // Boss dieser Woche
     const wkNow = weekStart(today);
     const bossNow = bosses[wkNow] || newBoss(wkNow);
-    bossNow.charge = bossNow.defeated ? 0 : Math.max(0, Math.min(bossNow.dmg, bossNow.hp) - bossNow.dealt);
-    bossNow.left = Math.max(0, bossNow.hp - bossNow.dealt);
+    bossNow.hpEff = hpEff(bossNow);
+    bossNow.charge = bossNow.defeated ? 0 : Math.max(0, Math.min(bossNow.dmg, bossNow.hpEff) - bossNow.dealt);
+    bossNow.left = Math.max(0, bossNow.hpEff - bossNow.dealt);
+    bossNow.mini = bossNow.defeated && bossNow.minisOn ? { hp: bossNow.miniHp, left: bossNow.miniHp - bossNow.miniCur, count: bossNow.minis, charge: Math.max(0, bossNow.miniDmg - bossNow.miniDealt), reward: MINI_REWARD } : null;
+    bossNow.lastHeal = bossNow.heals.length ? bossNow.heals[bossNow.heals.length - 1] : null;
     bossNow.waiting = !bossNow.hp;
     bossNow.arrives = addDays(wkNow, 7);
 
