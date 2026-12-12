@@ -380,3 +380,25 @@ hr.sep { border: 0; border-top: 2px solid var(--edge); width: 100%; margin: 2px 
 @keyframes pace-roll { from { transform: rotate(0deg) translateX(30px); } to { transform: rotate(360deg) translateX(30px); } }
 @media (prefers-reduced-motion: reduce) { .pace-dot { transition: none !important; animation: none !important; } }
 .stepguide .step-big { font-size: 18px; line-height: 1.45; margin: 0; min-height: 4.4em; }
+
+/* ---------- Freies Bauen: Bauleiste, Bauprojekt, Seekarte (gleicher Block-Look wie Vorrat und Werkbank) ---------- */
+.buildbar { border-color: var(--teal-deep); }
+.buildbar .seg { flex: 1; }
+.buildbar .seg button { flex: 1; }
+.palette { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.palette .pal { flex: 0 0 72px; scroll-snap-align: start; }
+.pal { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 5px; min-height: 76px;
+  background: #3A3F55; border: 2px solid var(--edge); color: var(--fg);
+  box-shadow: inset 2px 2px 0 rgba(0,0,0,0.35), inset -2px -2px 0 rgba(255,255,255,0.08); }
+.pal canvas { width: 30px; height: 30px; image-rendering: pixelated; pointer-events: none; }
+.pal b { font-size: 11px; font-weight: 600; line-height: 1.15; text-align: center; }
+.pal small { font-family: var(--font-display); font-size: 9px; color: var(--gold); line-height: 1.2; text-align: center; }
+.pal small.short { color: var(--rose); }
+.pal.on { border-color: var(--gold); background: #4A4330; }
+.pal.locked { opacity: 0.5; }
+.pal.locked small { color: var(--dim); font-family: var(--font-body); font-size: 10px; }
+.badge { display: inline-block; padding: 2px 8px; font-size: 12px; font-weight: 600; border: 2px solid var(--edge); background: var(--panel-2); }
+.badge.violet { background: #4B3F99; color: #E9E5FF; }
+.project .proj-pic { width: 84px; height: 84px; flex-shrink: 0; background: #1C1F2D; border: 2px solid var(--edge); image-rendering: pixelated; }
+.seamap { display: block; width: 100%; height: 210px; border: 2px solid var(--edge); image-rendering: pixelated; }
+.btn[aria-disabled="true"] { opacity: 0.5; }

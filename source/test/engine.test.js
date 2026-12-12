@@ -376,4 +376,91 @@ t('Alarm-Held: Bonus-Quest, zählt nicht zum Tagesziel', () => {
   const old = E.withDefaults({ quests: E.withDefaults(null).quests.filter((x) => x.kind !== 'alarm') });
   assert.ok(old.quests.some((x) => x.id === 'alarm'));
 });
+
+// ---------- Freies Bauen, Wochen-Bauprojekte, neue Inseln ----------
+const B = (o) => S(Object.assign({ bauFrom: '2026-11-09' }, o || {}));
+const rich = () => {
+  // 3 volle Tage: Holz liegt auf der Insel und wird eingesammelt
+  let evs = [];
+  ['2026-11-09', '2026-11-10', '2026-11-11'].forEach((d) => { evs = evs.concat(fullDay(d)); });
+  evs.push(ev('2026-11-11', 21, { type: 'collect', res: 'holz', n: 999 }), ev('2026-11-11', 21, { type: 'collect', res: 'stein', n: 999 }));
+  return evs;
+};
+t('Bauen: Block setzen kostet, Abbauen gibt zurück, Regeln', () => {
+  const s = B();
+  let evs = rich();
+  let st = E.compute(s, evs, at('2026-11-12', 9));
+  const h0 = st.holz, s0 = st.stein;
+  assert.ok(h0 >= 20 && s0 >= 10, 'Vorrat ' + h0 + '/' + s0);
+  evs = evs.concat([ev('2026-11-12', 10, { type: 'place', b: [[9, 8, 1, 'planks'], [9, 8, 2, 'stone'], [9, 8, 4, 'stone'], [5, 5, 1, 'planks'], [20, 20, 1, 'planks'], [9, 7, 1, 'mushRed']] })]);
+  st = E.compute(s, evs, at('2026-11-12', 11));
+  assert.strictEqual(st.bau.placed.length, 2, 'nur stapeln, nicht schweben, nicht aufs Haus, nicht ausserhalb, Pilz noch gesperrt');
+  assert.strictEqual(st.holz, h0 - 1);
+  assert.strictEqual(st.stein, s0 - 1);
+  evs = evs.concat([ev('2026-11-12', 12, { type: 'unplace', b: [[9, 8]] })]);
+  st = E.compute(s, evs, at('2026-11-12', 13));
+  assert.strictEqual(st.bau.placed.length, 1);
+  assert.strictEqual(st.stein, s0);
+  // vor dem Startdatum zählt nichts
+  const off = E.compute(S({ bauFrom: '2026-12-14' }), evs, at('2026-11-12', 13));
+  assert.strictEqual(off.bau.placed.length, 0);
+  assert.strictEqual(off.bau.on, false);
+});
+t('Bauen: Insel erweitern', () => {
+  const s = B();
+  let evs = rich();
+  let st = E.compute(s, evs, at('2026-11-12', 9));
+  assert.strictEqual(st.bau.n, 12);
+  evs = evs.concat([ev('2026-11-12', 10, { type: 'place', b: [[12, 3, 1, 'stone']] })]);
+  st = E.compute(s, evs, at('2026-11-12', 10, 30));
+  assert.strictEqual(st.bau.placed.length, 0, 'ausserhalb vor der Erweiterung');
+  const s0 = st.stein;
+  if (s0 >= 40) {
+    evs = evs.concat([ev('2026-11-12', 11, { type: 'expand' }), ev('2026-11-12', 12, { type: 'place', b: [[12, 3, 1, 'stone']] })]);
+    st = E.compute(s, evs, at('2026-11-12', 13));
+    assert.strictEqual(st.bau.n, 14);
+    assert.strictEqual(st.stein, s0 - 41);
+    assert.strictEqual(st.bau.placed.length, 1);
+  }
+});
+t('Wochen-Bauprojekt: Anlegestelle fertig, Belohnung, dann Insel entdecken', () => {
+  const s = B();
+  let evs = rich();
+  // genug Material: viele Tage mit Quests
+  for (let i = 12; i <= 26; i++) evs = evs.concat(fullDay('2026-11-' + i));
+  evs.push(ev('2026-11-26', 21, { type: 'collect', res: 'holz', n: 999 }), ev('2026-11-26', 21, { type: 'collect', res: 'stein', n: 999 }));
+  let st = E.compute(s, evs, at('2026-11-27', 9));
+  const p0 = st.bau.projects[0];
+  assert.strictEqual(p0.id, 'anlegestelle');
+  assert.ok(p0.available && !p0.done);
+  assert.ok(st.bau.projects[1].available, 'zweite Woche: Leuchtturm offen');
+  assert.ok(!st.bau.projects[3].available, 'Sternwarte braucht grössere Insel');
+  // Kristall reicht? Leuchtstein braucht 1 Kristall: ohne Kristall fehlt dieser Block
+  const k0 = st.kristall;
+  evs = evs.concat([ev('2026-11-27', 10, { type: 'place', b: p0.missing })]);
+  st = E.compute(s, evs, at('2026-11-27', 11));
+  const p1 = st.bau.projects[0];
+  if (k0 >= 1) {
+    assert.ok(p1.done, 'Anlegestelle fertig');
+    assert.strictEqual(st.bau.airship, true);
+    assert.strictEqual(st.kristall, k0 - 1 + 2);
+    // Fertige Projekt-Blöcke lassen sich nicht abbauen
+    evs = evs.concat([ev('2026-11-27', 12, { type: 'unplace', b: [[6, -6]] })]);
+    st = E.compute(s, evs, at('2026-11-27', 12, 30));
+    assert.ok(st.bau.projects[0].done);
+    // Entdecken: erste Insel mit dem Start-Kompass, zweite braucht einen Boss-Sieg
+    assert.strictEqual(st.bau.compass, 1 + st.wins.length);
+    evs = evs.concat([ev('2026-11-27', 13, { type: 'discover', island: 'sand' }), ev('2026-11-27', 13, { type: 'discover', island: 'pilz' }),
+      ev('2026-11-27', 14, { type: 'collect', res: 'geschenk', island: 'pilz' }), ev('2026-11-27', 14, { type: 'collect', res: 'geschenk', island: 'pilz' })]);
+    const kb = st.kristall;
+    st = E.compute(s, evs, at('2026-11-27', 15));
+    assert.ok(st.bau.islands[0].discovered && !st.bau.islands[1].discovered, 'nur in Reihenfolge');
+    assert.ok(st.bau.islands[0].gift);
+    assert.strictEqual(st.kristall, kb + 2, 'Geschenk nur einmal');
+    assert.ok(st.collection.find((x) => x.id === 'sporenlicht').count === 1);
+    assert.ok(st.bau.blocks.find((b) => b.id === 'mushRed').open);
+  } else {
+    assert.ok(!p1.done && p1.missing.length === 1 && p1.missing[0][3] === 'glow');
+  }
+});
 console.log(n + ' Tests bestanden');

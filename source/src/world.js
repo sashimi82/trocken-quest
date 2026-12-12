@@ -30,7 +30,19 @@
     ore:     { t: '#5A5E6E', l: '#4A4D5A', r: '#3A3C47', st: ['#6E7385', '#3E414C'], sl: '#363844', sr: '#2A2C35', ore: true },
     crystalGrass: { t: '#7FCFC0', l: '#7A4F33', r: '#5E3C26', band: ['#6CBFAF', '#58A898'], st: ['#C2F2E9', '#4FA595'], sl: '#5E3C26', sr: '#4A2F1D' },
     bridge:  { t: '#C69C6D', l: '#8B5A3C', r: '#6B4A2B', hstripe: ['#A47A4C', '#6B4A2B', '#5A3C22'] },
-    glow:    { t: '#FFB347', l: '#E8590C', r: '#B8430A', st: ['#FFE29A', '#E8590C'], sl: '#9C3A08', sr: '#7A2D06' }
+    glow:    { t: '#FFB347', l: '#E8590C', r: '#B8430A', st: ['#FFE29A', '#E8590C'], sl: '#9C3A08', sr: '#7A2D06' },
+    // Bausteine für freies Bauen (Dez. 2026)
+    canvas:  { t: '#F2E8D5', l: '#E3D6BC', r: '#C9BB9E', band: ['#D64545', '#B33A3A'] },
+    brick:   { t: '#B5563F', l: '#A04A36', r: '#7E3A2A', hstripe: ['#D9CBB8', '#C9B9A4', '#A8977F'] },
+    mushRed: { t: '#D63A4A', l: '#B8303E', r: '#8F2530', st: ['#FFFFFF', '#FFE6E9'] },
+    mushStem:{ t: '#F1E2C6', l: '#E0CFAE', r: '#C4B28E', vstripe: ['#D2BF9C', '#B8A582'] },
+    flowers: { t: '#62B53A', l: '#7A4F33', r: '#5E3C26', band: ['#56A532', '#468A28'], st: ['#FF6B8A', '#FFD166'], sl: '#5E3C26', sr: '#4A2F1D' },
+    sandstone: { t: '#E2C48A', l: '#CFAE72', r: '#B08F57', hstripe: ['#D3B377', '#BC9B62', '#9C7D48'] },
+    cactus:  { t: '#4E9A3C', l: '#3F8530', r: '#2F6B24', vstripe: ['#6CBF52', '#5AA844'], st: ['#C8F2A0', '#2F6B22'] },
+    basalt:  { t: '#3A3A44', l: '#2E2E37', r: '#23232A', st: ['#4C4C58', '#1E1E24'], sl: '#26262E', sr: '#1B1B21' },
+    lava:    { t: '#4A2C22', l: '#3B231B', r: '#2C1A14', st: ['#FF7A2C', '#FFB347'], sl: '#FF6B2C', sr: '#E8590C' },
+    lavaPool:{ t: '#FF7A2C', l: '#E5531A', r: '#B33E10', st: ['#FFD29A', '#C2410C'] },
+    obsidian:{ t: '#2A2140', l: '#211A33', r: '#181226', st: ['#6C5CE7', '#3B2F66'] }
   };
 
   // Eckpunkte der drei Flächen (relativ zur Würfelgrösse) als Ursprung + u-Achse + v-Achse
@@ -138,6 +150,10 @@
     wispel: { rows: ['....cccc....', '...cccccc...', '..cccccccc..', '..cwkccwkc..', '..cccccccc..', '..ccckkccc..', '..cccccccc..', '...cccccccb.', '....bcccbb..', '.....bb.b...'], pal: { c: '#FFFFFF', b: '#9FC6E8' } },
     splitti: { rows: ['.....z......', '....zvz.....', '...zvvvz....', '..zvvvvvz...', '..vwkvwkv...', '..vvvvvvv...', '..vvvkvvv...', '..uvvvvvu...', '...uvvvu....', '....uuu.....', '....u.u.....'], pal: { z: '#E0DBFF', v: '#9B8CFF', u: '#6C5CE7' } },
     wichtel: { rows: ['...wwww.....', '..wwwwww....', '.wwkwwkww...', '.wwwwwwww...', '..wwmmww....', '...wwww..y..', '....yy..yy..', '...yy...y...'], pal: { w: '#C9D3EE', k: '#1A1D29', m: '#5B6488', y: '#FFD166' } },
+    sporli: { rows: ['...rrrrrr...', '..rwrrrrwr..', '.rrrrrwrrrr.', '.rrrrrrrrrr.', '..ssssssss..', '..skssssks..', '..ssssssss..', '..sssmmsss..', '...ssssss...', '...ss..ss...'], pal: { r: '#E0457B', w: '#FFFFFF', s: '#F1E2C6', m: '#B07A5A' } },
+    krabbo: { rows: ['.k........k.', '.o........o.', 'cc..oooo..cc', 'cco.oooo.occ', '.oooooooooo.', '.oowkoowkoo.', '.oooooooooo.', '..o.o..o.o..'], pal: { o: '#FF7A4A', c: '#E5531A', w: '#FFFFFF' } },
+    glutling: { rows: ['.....y......', '....yoy.....', '...yooy..y..', '..yooooyoy..', '..oooooooo..', '.oowkoowkoo.', '.oooooooooo.', '.oooommoooo.', '..rooooooor.', '...rrrrrr...'], pal: { y: '#FFD166', o: '#FF6B2C', r: '#B33E10', m: '#7A1E06', w: '#FFFFFF' } },
+    kompass: { rows: ['....aaaa....', '..aabbbbaa..', '.abbbrbbbba.', '.abbbrrbbba.', 'abbbbcbbbbba', '.abbbbwbbba.', '.abbbbwbbba.', '..aabbbbaa..', '....aaaa....'], pal: { a: '#8C5E2E', b: '#F4EBD6', r: '#D7263D', c: '#1A1D29', w: '#8A93B5' } },
     golem: { rows: ['..k.kkkk.k..', '..kkggggkk..', '..gyggggyg..', '..gggggggg..', '.ggGGggGGgg.', 'gggggggggggg', 'gg.gggggg.gg', 'gg.gGGGGg.gg', '...gg..gg...', '...gg..gg...', '..ggg..ggg..'], pal: { g: '#7C86AD', G: '#5B6488', y: '#FFD166', k: '#C9CFE6' } }
   };
 
@@ -524,8 +540,9 @@
     ctx.clearRect(0, 0, w, h);
     const blocks = { holz: 'log', stein: 'stone', kristall: 'crystal', truhe: 'chest', bruecke: 'bridge' };
     const S = Math.min(w, h);
+    if (String(id).indexOf('block:') === 0) { const b = S * 0.78; cube(ctx, (w - b) / 2, (h - b) / 2, b, String(id).slice(6)); return; }
     if (blocks[id]) { const b = S * 0.78; cube(ctx, (w - b) / 2, (h - b) / 2, b, blocks[id]); return; }
-    const spr = { leiter: SPR.leiterItem, stuetzbogen: SPR.bogenItem, schluessel: SPR.key }[id];
+    const spr = { leiter: SPR.leiterItem, stuetzbogen: SPR.bogenItem, schluessel: SPR.key, kompass: SPR.kompass }[id];
     if (spr) { const px = Math.max(1, Math.floor(S / 13)); drawSprite(ctx, spr, px, w / 2 + px, h / 2 + spr.rows.length * px / 2, { outline: true }); }
   }
 

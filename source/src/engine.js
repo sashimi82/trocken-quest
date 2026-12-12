@@ -66,6 +66,7 @@
     bossLevel: 'normal',     // leicht | normal | schwer
     bossHeal: true,          // verpasste Morgen-Quest heilt den Boss
     bossMinis: true,         // nach frühem Sieg: Blitz-Wichtel bis Sonntag
+    bauFrom: '2026-12-14',   // ab dann: freies Bauen, Wochen-Bauprojekte, neue Inseln
     bossLoot: 'Seltenes Item + 15 Min. Bildschirmzeit',
     rewards: [
       { id: 'r1', level: 3, what: '30 Min. extra Bildschirmzeit' },
@@ -213,9 +214,124 @@
     { id: 'wolkenwolle', name: 'Wolkenwolle', rarity: 'gewöhnlich', from: 'Boss-Sieg', shape: 'orb', pal: { a: '#8FA3BF', b: '#F4F7FB', c: '#FFFFFF' } },
     { id: 'kristallsplitter', name: 'Kristallsplitter', rarity: 'selten', from: 'Boss-Sieg', shape: 'gem', pal: { a: '#4A3BB0', b: '#9B8CFF', c: '#E6E0FF' } },
     { id: 'drachenschuppe', name: 'Drachenschuppe', rarity: 'legendär', from: 'Boss-Sieg', shape: 'scale', pal: { a: '#0B5654', b: '#2BB3A8', c: '#BFF3EE' } },
+    { id: 'sporenlicht', name: 'Sporenlicht', rarity: 'selten', from: 'Pilzinsel', shape: 'mushroom', pal: { a: '#7A1F3D', b: '#E0457B', c: '#FFD1E0', d: '#F1E2C6' } },
+    { id: 'muschelhorn', name: 'Muschelhorn', rarity: 'selten', from: 'Sandinsel', shape: 'scale', pal: { a: '#9C6A3A', b: '#F2D3A8', c: '#FFF6E5' } },
+    { id: 'glutstein', name: 'Glutstein', rarity: 'legendär', from: 'Vulkaninsel', shape: 'gem', pal: { a: '#7A1E06', b: '#FF6B2C', c: '#FFD29A' } },
     { id: 'himmelskrone', name: 'Himmelskrone', rarity: 'legendär', from: 'Finale', shape: 'crown', pal: { a: '#94520E', b: '#FFD166', c: '#FFFFFF' } }
   ];
   const CHEST_ITEMS = ['moosperle', 'leuchtpilz', 'funkelstein', 'gluehwurmglas', 'sternenkiesel'];
+
+  /* ---------- Freies Bauen, Wochen-Bauprojekte, neue Inseln (ab Dezember 2026) ---------- */
+  // Bausteine: Kosten pro Block. Inselblöcke werden erst nach dem Entdecken der Insel frei.
+  const BLOCKS = [
+    { id: 'planks', name: 'Bretter', cost: { holz: 1 } },
+    { id: 'log', name: 'Stamm', cost: { holz: 1 } },
+    { id: 'leaves', name: 'Laub', cost: { holz: 1 } },
+    { id: 'roof', name: 'Dach', cost: { holz: 2 } },
+    { id: 'canvas', name: 'Segeltuch', cost: { holz: 2 } },
+    { id: 'stone', name: 'Stein', cost: { stein: 1 } },
+    { id: 'cobble', name: 'Pflaster', cost: { stein: 1 } },
+    { id: 'brick', name: 'Ziegel', cost: { stein: 2 } },
+    { id: 'crystal', name: 'Kristall', cost: { kristall: 1 } },
+    { id: 'glow', name: 'Leuchtstein', cost: { stein: 2, kristall: 1 } },
+    { id: 'mushRed', name: 'Pilzhut', cost: { holz: 1 }, island: 'pilz' },
+    { id: 'mushStem', name: 'Pilzstiel', cost: { holz: 1 }, island: 'pilz' },
+    { id: 'flowers', name: 'Blumen', cost: { holz: 1 }, island: 'pilz' },
+    { id: 'sand', name: 'Sand', cost: { stein: 1 }, island: 'sand' },
+    { id: 'sandstone', name: 'Sandstein', cost: { stein: 1 }, island: 'sand' },
+    { id: 'cactus', name: 'Kaktus', cost: { holz: 1 }, island: 'sand' },
+    { id: 'basalt', name: 'Basalt', cost: { stein: 1 }, island: 'vulkan' },
+    { id: 'lava', name: 'Lavastein', cost: { stein: 2 }, island: 'vulkan' },
+    { id: 'obsidian', name: 'Obsidian', cost: { stein: 1, kristall: 1 }, island: 'vulkan' }
+  ];
+  const BLOCK = {};
+  BLOCKS.forEach((b) => { BLOCK[b.id] = b; });
+  const BUILD_MAX_Z = 8;
+  // Startinsel 12×12; der Inselrand wächst nach vorne (x und y grösser)
+  const EXPANSIONS = [{ n: 14, cost: { stein: 40 } }, { n: 16, cost: { stein: 60, holz: 20 } }];
+  // Felder, auf denen nicht frei gebaut wird (Wald, Berg, Haus, Wasser, Wege, Plätze der Helfer und Materialhaufen)
+  const BUILD_RESERVED = (() => {
+    const r = {};
+    const add = (x, y) => { r[x + ',' + y] = 1; };
+    const box = (x0, y0, x1, y1) => { for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) add(x, y); };
+    box(0, 0, 2, 2); box(3, 0, 5, 1); box(0, 4, 1, 6); box(8, 0, 11, 2); box(5, 5, 6, 6);
+    box(1, 8, 3, 9); box(0, 7, 7, 7); box(6, 0, 6, 2);
+    [[4, 6], [7, 6], [5, 8], [6, 8], [7, 8], [8, 8], [8, 7], [8, 6], [9, 6], [9, 5], [9, 4], [10, 4], [10, 3], [8, 3], [9, 3], [11, 3], [11, 4],
+      [4, 3], [3, 4], [5, 3], [7, 1], [7, 2], [7, 3], [6, 3], [3, 5], [3, 6], [4, 4], [4, 5], [5, 4], [6, 4], [7, 4], [7, 5],
+      [4, 9], [6, 10], [3, 10], [10, 5], [2, 6]].forEach((p) => add(p[0], p[1]));
+    return r;
+  })();
+  // Wochen-Bauprojekte: Bauplan Block für Block. Jede Woche (ab «bauFrom») kommt eines dazu; offene bleiben.
+  function bp() {
+    const out = [];
+    const add = (x, y, z, b) => out.push([x, y, z, b]);
+    return {
+      add,
+      box(x0, y0, x1, y1, z, b) { for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) add(x, y, z, b); },
+      list: out
+    };
+  }
+  const PROJECTS = [
+    { id: 'anlegestelle', name: 'Anlegestelle mit Luftschiff', short: 'Anlegestelle',
+      text: 'Ein Steg hinter dem Haus und ein Luftschiff aus Brettern und Segeltuch. Damit fliegst du zu neuen Inseln.',
+      reward: { kristall: 2 }, site: [6, -3],
+      blocks: (() => { const b = bp();
+        b.box(6, -2, 7, -1, 0, 'planks'); b.add(7, -1, 1, 'log'); b.add(7, -1, 2, 'glow');
+        b.box(6, -6, 7, -3, 1, 'planks'); [[6, -3], [7, -3], [6, -6], [7, -6]].forEach((p) => b.add(p[0], p[1], 2, 'log'));
+        b.box(6, -6, 7, -3, 3, 'canvas'); b.box(6, -6, 7, -3, 4, 'canvas');
+        return b.list; })() },
+    { id: 'leuchtturm', name: 'Leuchtturm', short: 'Leuchtturm',
+      text: 'Ein Turm aus Stein und Ziegeln an der Inselecke. Oben leuchten Kristalle in der Nacht.',
+      reward: { kristall: 2 }, site: [10, 10],
+      blocks: (() => { const b = bp();
+        [[9, 9], [10, 9], [11, 9], [9, 10], [9, 11]].forEach((p) => b.add(p[0], p[1], 1, 'cobble'));
+        ['stone', 'stone', 'brick', 'stone', 'brick', 'stone'].forEach((t, i) => b.box(10, 10, 11, 11, i + 1, t));
+        b.box(10, 10, 11, 11, 7, 'crystal'); b.box(10, 10, 11, 11, 8, 'roof');
+        return b.list; })() },
+    { id: 'baumhaus', name: 'Baumhaus', short: 'Baumhaus',
+      text: 'Ein Haus hoch oben auf einem dicken Stamm, mit Dach und Laub.',
+      reward: { kristall: 2 }, site: [1, 10],
+      blocks: (() => { const b = bp();
+        for (let z = 1; z <= 4; z++) b.add(1, 10, z, 'log');
+        b.box(0, 10, 2, 11, 5, 'planks'); [[0, 10], [2, 10], [0, 11], [2, 11]].forEach((p) => b.add(p[0], p[1], 6, 'log'));
+        b.box(0, 10, 2, 11, 7, 'roof'); b.add(1, 10, 8, 'leaves'); b.add(1, 11, 8, 'leaves');
+        return b.list; })() },
+    { id: 'sternwarte', name: 'Sternwarte', short: 'Sternwarte', needN: 14,
+      text: 'Ein runder Turm am neuen Inselrand mit einer Kristallkuppel zum Sterne schauen.',
+      reward: { kristall: 2 }, site: [12, 5],
+      blocks: (() => { const b = bp();
+        for (let z = 1; z <= 4; z++) b.box(12, 4, 13, 5, z, z === 3 ? 'brick' : 'stone');
+        b.box(12, 4, 13, 5, 5, 'brick'); b.box(12, 4, 13, 5, 6, 'crystal'); b.add(12, 4, 7, 'glow');
+        return b.list; })() },
+    { id: 'tor', name: 'Steinbogen-Tor', short: 'Steinbogen', needN: 16,
+      text: 'Ein grosses Tor aus Stein ganz vorne an der Insel, mit Leuchtsteinen obendrauf.',
+      reward: { kristall: 3 }, site: [14, 14],
+      blocks: (() => { const b = bp();
+        for (let z = 1; z <= 4; z++) { b.add(13, 14, z, 'stone'); b.add(15, 14, z, 'stone'); }
+        b.add(13, 14, 5, 'cobble'); b.add(14, 14, 5, 'cobble'); b.add(15, 14, 5, 'cobble');
+        b.add(13, 14, 6, 'glow'); b.add(15, 14, 6, 'glow');
+        return b.list; })() }
+  ];
+  PROJECTS.forEach((p) => {
+    p.cost = {};
+    p.blocks.forEach((c) => { const k = BLOCK[c[3]].cost; Object.keys(k).forEach((r) => { p.cost[r] = (p.cost[r] || 0) + k[r]; }); });
+    p.at = {};
+    p.blocks.forEach((c) => { p.at[c[0] + ',' + c[1] + ',' + c[2]] = c[3]; });
+    p.cols = {};
+    p.blocks.forEach((c) => { p.cols[c[0] + ',' + c[1]] = 1; });
+  });
+  const PROJECT_AT = {};
+  PROJECTS.forEach((p) => { Object.keys(p.cols).forEach((k) => { PROJECT_AT[k] = p.id; }); });
+  // Neue Inseln: mit dem Luftschiff und einem Kompass (jeder Boss-Sieg ab «bauFrom», einer zum Start)
+  const ISLANDS = [
+    { id: 'pilz', name: 'Pilzinsel', resident: 'sporli', residentName: 'Sporli', item: 'sporenlicht',
+      text: 'Riesige Pilze und bunte Blumen. Sporli kennt jeden Pilz beim Namen.' },
+    { id: 'sand', name: 'Sandinsel', resident: 'krabbo', residentName: 'Krabbo', item: 'muschelhorn',
+      text: 'Weisser Sand, Sandsteinfelsen und Kakteen. Krabbo sammelt Muscheln.' },
+    { id: 'vulkan', name: 'Vulkaninsel', resident: 'glutling', residentName: 'Glutling', item: 'glutstein',
+      text: 'Schwarzer Basalt und warmer Lavastein. Glutling passt auf den Vulkan auf.' }
+  ];
+  const ISLAND_GIFT = { kristall: 2 };
   const BOSS_ITEMS = ['sturmfeder', 'golemzahn', 'wolkenwolle', 'kristallsplitter', 'drachenschuppe'];
   const KEY_AFTER_QUESTS = 10;   // Funkel findet den Kristall-Schlüssel nach 10 Quests
   const CHEST_EVERY = 15;        // Funkel findet alle 15 Quests eine Truhe (+5 Holz, +5 Stein)
@@ -327,6 +443,63 @@
     const found = {};
     const addFound = (id, ts) => { found[id] = found[id] || { count: 0, first: ts }; found[id].count++; };
     const built = {};
+    // Freies Bauen: gesetzte Blöcke pro Säule (x,y) als Liste { z, b }
+    const placed = {};
+    let expandLevel = 0, placedEvents = 0;
+    const discovered = {}, giftOpened = {};
+    const projDone = {};
+    const bauOn = (day) => day >= s.bauFrom;
+    const islandN = () => (expandLevel ? EXPANSIONS[expandLevel - 1].n : 12);
+    const colTop = (k) => { const c = placed[k]; return c && c.length ? c[c.length - 1].z : 0; };
+    const blockAt = (x, y, z) => { const c = placed[x + ',' + y]; if (!c) return null; const f = c.find((q) => q.z === z); return f ? f.b : null; };
+    const canPay = (cost) => (cost.holz || 0) <= holz && (cost.stein || 0) <= stein && (cost.kristall || 0) <= kristall;
+    const pay = (cost, f) => { holz -= f * (cost.holz || 0); stein -= f * (cost.stein || 0); kristall -= f * (cost.kristall || 0); };
+    const projAvail = (p, day) => bauOn(day) && diffDays(s.bauFrom, day) >= 7 * PROJECTS.indexOf(p) && (!p.needN || islandN() >= p.needN);
+    const blockOpen = (id) => { const b = BLOCK[id]; return !!b && (!b.island || !!discovered[b.island]); };
+    const projComplete = (p) => p.blocks.every((c) => blockAt(c[0], c[1], c[2]) === c[3]);
+    const compassAt = (ts) => 1 + wins.filter((w) => w.day >= s.bauFrom && w.ts <= ts).length - Object.keys(discovered).length;
+    function placeOne(x, y, z, b, e) {
+      x = Math.floor(x); y = Math.floor(y); z = Math.floor(z);
+      const k = x + ',' + y, def = BLOCK[b];
+      if (!def || !blockOpen(b) || z < 0 || z > BUILD_MAX_Z) return false;
+      if (blockAt(x, y, z)) return false;
+      const pid = PROJECT_AT[k];
+      if (pid) {
+        // Bauplan-Feld: nur der richtige Block, und nur wenn der Block darunter (falls im Plan) schon steht
+        const p = PROJECTS.find((q) => q.id === pid);
+        if (projDone[pid] || !projAvail(p, e.day) || p.at[x + ',' + y + ',' + z] !== b) return false;
+        if (p.at[x + ',' + y + ',' + (z - 1)] && !blockAt(x, y, z - 1)) return false;
+      } else {
+        const n = islandN();
+        if (x < 0 || y < 0 || x >= n || y >= n || BUILD_RESERVED[k] || z < 1 || z !== colTop(k) + 1) return false;
+      }
+      if (!canPay(def.cost)) return false;
+      pay(def.cost, 1);
+      (placed[k] = placed[k] || []).push({ z, b });
+      placed[k].sort((a1, a2) => a1.z - a2.z);
+      if (pid && !projDone[pid]) {
+        const p = PROJECTS.find((q) => q.id === pid);
+        if (projComplete(p)) {
+          projDone[pid] = { ts: e.ts, day: e.day };
+          kristall += p.reward.kristall || 0;
+          log.push({ id: e.id + ':' + pid, ts: e.ts, day: e.day, kind: 'project', name: p.name, by: e.by });
+        }
+      }
+      return true;
+    }
+    function unplaceOne(x, y, e) {
+      const k = Math.floor(x) + ',' + Math.floor(y);
+      const c = placed[k];
+      if (!c || !c.length) return false;
+      const pid = PROJECT_AT[k];
+      if (pid && projDone[pid]) return false;
+      const top = c[c.length - 1];
+      // Im Bauplan nur von oben nach unten abbauen
+      if (pid) { const p = PROJECTS.find((q) => q.id === pid); if (p.at[k + ',' + (top.z + 1)] && blockAt(Math.floor(x), Math.floor(y), top.z + 1)) return false; }
+      c.pop();
+      pay(BLOCK[top.b].cost, -1);
+      return true;
+    }
     const helpers = { moosling: '0' };
     const helperDay = { moosling: start };
     const bosses = {};
@@ -471,6 +644,10 @@
         else if (e.res === 'stein') { const m = Math.min(n, fieldStein); fieldStein -= m; stein += m; }
         else if (e.res === 'truhe' && chestsField > 0) { chestsField--; chestsOpened++; holz += 5; stein += 5; addFound(CHEST_ITEMS[(chestsOpened - 1) % CHEST_ITEMS.length], e.ts); }
         else if (e.res === 'schluessel' && keyFound) keyHave = true;
+        else if (e.res === 'geschenk' && discovered[e.island] && !giftOpened[e.island]) {
+          const isl = ISLANDS.find((i) => i.id === e.island);
+          giftOpened[e.island] = e.ts; kristall += ISLAND_GIFT.kristall; addFound(isl.item, e.ts);
+        }
       } else if (e.type === 'craft') {
         const r = RECIPES.find((x) => x.id === e.recipe);
         if (!r) return;
@@ -502,12 +679,64 @@
         if (def.helper) { helpers[def.helper] = e.ts; helperDay[def.helper] = e.day; }
         if (def.id === 'himmelsinsel') addFound('himmelskrone', e.ts);
         log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'build', name: def.name, by: e.by });
+      } else if (e.type === 'place') {
+        if (!bauOn(e.day)) return;
+        let n = 0;
+        (Array.isArray(e.b) ? e.b : []).slice(0, 200).forEach((c) => { if (Array.isArray(c) && placeOne(c[0], c[1], c[2], c[3], e)) n++; });
+        if (n) placedEvents++;
+      } else if (e.type === 'unplace') {
+        if (!bauOn(e.day)) return;
+        (Array.isArray(e.b) ? e.b : []).slice(0, 200).forEach((c) => { if (Array.isArray(c)) unplaceOne(c[0], c[1], e); });
+      } else if (e.type === 'expand') {
+        if (!bauOn(e.day) || expandLevel >= EXPANSIONS.length) return;
+        const ex = EXPANSIONS[expandLevel];
+        if (!canPay(ex.cost)) return;
+        pay(ex.cost, 1);
+        expandLevel++;
+        log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'expand', name: 'Insel erweitert auf ' + ex.n + '×' + ex.n, by: e.by });
+      } else if (e.type === 'discover') {
+        const isl = ISLANDS.find((i) => i.id === e.island);
+        if (!isl || discovered[isl.id] || !bauOn(e.day) || !projDone.anlegestelle) return;
+        // Inseln in fester Reihenfolge, eine pro Kompass
+        if (ISLANDS.indexOf(isl) !== Object.keys(discovered).length || compassAt(e.ts) < 1) return;
+        discovered[isl.id] = { ts: e.ts, day: e.day };
+        log.push({ id: e.id, ts: e.ts, day: e.day, kind: 'discover', name: isl.name + ' entdeckt', by: e.by });
       } else if (e.type === 'night') {
         nights[e.day] = { dry: !!e.dry, id: e.id, ts: e.ts };
       } else if (e.type === 'reward') {
         if (e.undo) delete claimed[e.rewardId]; else claimed[e.rewardId] = e.ts;
       }
     });
+
+    function bauState() {
+      const on = bauOn(today);
+      const list = [];
+      Object.keys(placed).forEach((k) => { const [x, y] = k.split(',').map(Number); placed[k].forEach((c) => list.push([x, y, c.z, c.b])); });
+      const projects = PROJECTS.map((p, i) => {
+        const from = addDays(s.bauFrom, 7 * i);
+        const missing = p.blocks.filter((c) => blockAt(c[0], c[1], c[2]) !== c[3]);
+        const rest = {};
+        missing.forEach((c) => { const k = BLOCK[c[3]].cost; Object.keys(k).forEach((r) => { rest[r] = (rest[r] || 0) + k[r]; }); });
+        const timeOk = on && today >= from;
+        return { id: p.id, name: p.name, short: p.short, text: p.text, from, needN: p.needN || 0, site: p.site, reward: p.reward,
+          total: p.blocks.length, placed: p.blocks.length - missing.length, missing, cost: p.cost, rest,
+          timeOk, sizeOk: !p.needN || islandN() >= p.needN, available: timeOk && (!p.needN || islandN() >= p.needN),
+          done: projDone[p.id] || null, blueprint: p.blocks };
+      });
+      const n = islandN();
+      const next = expandLevel < EXPANSIONS.length ? EXPANSIONS[expandLevel] : null;
+      const compass = 1 + wins.filter((w) => w.day >= s.bauFrom).length - Object.keys(discovered).length;
+      return {
+        on, from: s.bauFrom, n, expandLevel, placed: list, placedEvents,
+        expandNext: next ? { n: next.n, cost: next.cost, can: canPay(next.cost) } : null,
+        blocks: BLOCKS.map((b) => Object.assign({}, b, { open: blockOpen(b.id), can: canPay(b.cost) })),
+        reserved: BUILD_RESERVED, projectAt: PROJECT_AT, projects,
+        projectNow: projects.find((p) => p.timeOk && !p.done) || null,
+        airship: !!projDone.anlegestelle, compass: Math.max(0, compass),
+        islands: ISLANDS.map((isl, i) => Object.assign({}, isl, { discovered: discovered[isl.id] || null, gift: !!giftOpened[isl.id], next: i === Object.keys(discovered).length })),
+        maxZ: BUILD_MAX_Z
+      };
+    }
 
     closeDays(today);
     closeWeeks(today);
@@ -613,6 +842,7 @@
         return o;
       }, {}),
       chestsOpened, items, recipes: RECIPES,
+      bau: bauState(),
       collection: COLLECTION.map((c, i) => Object.assign({ nr: i + 1, count: found[c.id] ? found[c.id].count : 0, first: found[c.id] ? found[c.id].first : null }, c)),
       bettMode: modeToday, bettHeldCount: Object.keys(bettHeldDays).length, bettToday,
       built, helpers: helperList, nextBuild,
@@ -748,6 +978,7 @@
     dayKey, parseDay, addDays, diffDays, weekday, weekStart, daysBetween, uid,
     withDefaults, levelCost, cumTo, levelFor, heroStages, heroStageFor,
     weeklyPossible, dailyPossible, fairness, autoFair, bettModeOn, currentBettMode, RECIPES, SLOT_UNITS, COLLECTION,
+    BLOCKS, BLOCK, PROJECTS, ISLANDS, EXPANSIONS, BUILD_RESERVED,
     trainingWeek, trainingPlan, compute, makeDemo, fullDayEvents, makeStart
   };
   root.Engine = Engine;

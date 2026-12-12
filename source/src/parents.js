@@ -310,8 +310,12 @@
   /* ---------- Verlauf ---------- */
   function eventLabel(e) {
     const s = App.st.settings;
-    if (e.type === 'collect') return e.res === 'truhe' ? 'Truhe geöffnet (+5 Holz, +5 Stein)' : e.res === 'schluessel' ? 'Kristall-Schlüssel geholt' : 'Eingesammelt: ' + e.n + ' ' + (App.RES_NAME[e.res] || e.res);
+    if (e.type === 'collect') return e.res === 'truhe' ? 'Truhe geöffnet (+5 Holz, +5 Stein)' : e.res === 'schluessel' ? 'Kristall-Schlüssel geholt' : e.res === 'geschenk' ? 'Geschenk auf der neuen Insel geöffnet' : 'Eingesammelt: ' + e.n + ' ' + (App.RES_NAME[e.res] || e.res);
     if (e.type === 'attack') return 'Boss-Schlag: ' + e.n + ' Schaden';
+    if (e.type === 'place') return 'Gebaut: ' + ((e.b || []).length === 1 ? '1 Block' : (e.b || []).length + ' Blöcke');
+    if (e.type === 'unplace') return 'Abgebaut: ' + ((e.b || []).length === 1 ? '1 Block' : (e.b || []).length + ' Blöcke');
+    if (e.type === 'expand') return 'Insel erweitert';
+    if (e.type === 'discover') { const i = E.ISLANDS.find((x) => x.id === e.island); return (i ? i.name : 'Neue Insel') + ' entdeckt'; }
     if (e.type === 'craft') { const r = E.RECIPES.find((x) => x.id === e.recipe); return 'Hergestellt: ' + (r ? r.name : e.recipe); }
     if (e.type === 'quest' && (e.questId === 'morgen' || e.questId === 'bett')) {
       const n = (App.data.events.filter((x) => x.day === e.day && x.type === 'night').sort((a, b) => (a.ts < b.ts ? 1 : -1))[0]);

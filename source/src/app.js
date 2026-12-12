@@ -187,6 +187,7 @@
     App.store.reset();
     saveDevice({ demoOffset: 0, demoKind: kind });
     const d = kind === 'weit' ? E.makeDemo(null, now(), 26) : E.makeStart(null, now(), kind === 'leer' ? 0 : 3);
+    d.settings.bauFrom = E.weekStart(d.settings.startDate || E.dayKey(now()));
     App.store.saveSettings(d.settings);
     d.events.forEach((e) => App.store.addEvent(e));
   }
@@ -263,8 +264,24 @@
     if (e.type === 'build' && e.item === 'himmelsinsel' && b.built.himmelsinsel) queueCelebrate({ title: 'Challenge geschafft!', text: 'Wispel hat dich zur Himmelsinsel getragen. Alle Inseln sind entdeckt. Du bist ein echter Held! Im Sammelbuch liegt jetzt die Himmelskrone.', sprite: { kind: 'wispel', block: 'cloudw' } });
     (b.collection || []).forEach((c) => {
       const o = (a.collection || []).find((x) => x.id === c.id);
-      if (c.count > (o ? o.count : 0) && c.id !== 'himmelskrone') queueCelebrate({ title: (o && o.count ? 'Noch ein Fundstück' : 'Neu im Sammelbuch') + ': ' + c.name, text: 'Fundort: ' + (c.from === 'Truhe' ? 'eine Truhe aus der Höhle' : 'Sieg gegen den Sturm-Golem') + '. Seltenheit: ' + c.rarity + '.', sprite: { kind: 'found', id: c.id } });
+      if (c.count > (o ? o.count : 0) && c.id !== 'himmelskrone') queueCelebrate({ title: (o && o.count ? 'Noch ein Fundstück' : 'Neu im Sammelbuch') + ': ' + c.name, text: 'Fundort: ' + (c.from === 'Truhe' ? 'eine Truhe aus der Höhle' : c.from === 'Boss-Sieg' ? 'Sieg gegen den Sturm-Golem' : 'Geschenk auf der ' + c.from) + '. Seltenheit: ' + c.rarity + '.', sprite: { kind: 'found', id: c.id } });
     });
+    if (b.bau && a.bau) {
+      b.bau.projects.forEach((p) => {
+        const o = a.bau.projects.find((x) => x.id === p.id);
+        if (p.done && o && !o.done) queueCelebrate({ title: p.name + ' fertig!', text: 'Belohnung: +' + p.reward.kristall + ' Kristall.' + (p.id === 'anlegestelle' ? ' Jetzt kannst du mit dem Luftschiff neue Inseln entdecken. Tippe aufs Luftschiff oder auf «Seekarte».' : ' Super gebaut!'), sprite: { kind: 'hero', stage: b.stage, color: s.heroColor } });
+        else if (o && !o.timeOk && p.timeOk) toast('Neues Wochen-Bauprojekt: ' + p.name);
+      });
+      b.bau.islands.forEach((i) => {
+        const o = a.bau.islands.find((x) => x.id === i.id);
+        if (i.discovered && o && !o.discovered) {
+          const nb = b.bau.blocks.filter((x) => x.island === i.id).map((x) => x.name).join(', ');
+          queueCelebrate({ title: i.name + ' entdeckt!', text: i.text + ' Neue Bausteine: ' + nb + '.', sprite: { kind: i.resident, block: i.id === 'sand' ? 'sand' : i.id === 'vulkan' ? 'basalt' : 'flowers' } });
+        }
+      });
+      if (b.bau.n > a.bau.n) toast('Die Insel ist gewachsen: jetzt ' + b.bau.n + ' × ' + b.bau.n + ' Felder!');
+      if (b.bau.compass > a.bau.compass && e.type !== 'discover') toast('Neuer Kompass! Damit entdeckst du eine neue Insel.');
+    }
     if (b.chests > a.chests) toast('Funkel hat eine Truhe in der Höhle gefunden!');
     if (b.keyFound && !a.keyFound) queueCelebrate({ title: 'Funkel hat etwas entdeckt!', text: 'In der Leuchtgrotte glitzert der Kristall-Schlüssel. Geh in die Höhle und hol ihn dir.', sprite: { kind: 'funkel', block: 'caveLit' } });
     b.helpers.forEach((h) => {
@@ -375,6 +392,7 @@
     if (App.view === 'insel') mountGame(); else if (window.Game) window.Game.unmount();
     drawCards($('#app'));
     if (App.view === 'truhe' || App.view === 'boss') drawItems($('#app'));
+    if (App.view === 'insel') { drawItems($('#app')); drawProjects($('#app')); }
     drawItems($('#app'));
     if (window.TQParents && App.view === 'eltern') window.TQParents.after();
   }
@@ -426,6 +444,7 @@
     if (el) { el.textContent = islandTimeLabel(); el.classList.toggle('low', islandLeft() <= 60); }
     if (islandLeft() <= 0) {
       window.Game.setLocked(true);
+      App.ui.build = null; window.Game.setBuild(null);
       App.ui.panel = null; renderOverlays();
       refreshInsel();
     }
@@ -435,7 +454,8 @@
   /* ---------- Spiel (Insel) ---------- */
   const gameCallbacks = {
     now: () => now(),
-    collect(res, n) {
+    collect(res, n, island) {
+      if (res === 'geschenk') { addEvent({ type: 'collect', res, n, island }); refreshInsel(); renderOverlays(); return; }
       addEvent({ type: 'collect', res, n }, { quiet: true });
       if (res === 'schluessel') queueCelebrate({ title: 'Kristall-Schlüssel!', text: 'Du hast den Kristall-Schlüssel geholt. Damit kommst du ab Level ' + App.st.stages[1] + ' auf die Kristallinsel.', sprite: { kind: 'funkel', block: 'caveLit' } });
       if (res === 'truhe') toast('Truhe geöffnet: +5 Holz, +5 Stein');
@@ -448,6 +468,8 @@
       renderOverlays();
     },
     openPanel(kind) { openPanel(kind); },
+    place(list) { addEvent({ type: 'place', b: list }); refreshInsel(); renderOverlays(); },
+    unplace(list) { addEvent({ type: 'unplace', b: list }, { quiet: true }); refreshInsel(); },
     hint: () => liloHint(),
     sleep: () => ({ from: App.st.settings.sleepFrom || '22:00', to: App.st.settings.sleepTo || '06:00' }),
     lockedTap: () => toast('Die Inselzeit für heute ist vorbei. Morgen geht es weiter!'),
@@ -462,6 +484,7 @@
     window.Game.mount(c, gameCallbacks);
     window.Game.update(App.st);
     window.Game.setLocked(islandLeft() <= 0);
+    window.Game.setBuild(App.ui.build && islandLeft() > 0 ? App.ui.build : null);
   }
   // Nur HUD und Infobereich unter der Insel neu zeichnen (die Zeichenfläche bleibt stehen)
   function refreshInsel() {
@@ -469,7 +492,7 @@
     const h = $('.hud');
     if (h) h.outerHTML = hud();
     const info = $('#insel-info');
-    if (info) { info.innerHTML = inselInfo(); drawItems(info); }
+    if (info) { info.innerHTML = inselInfo(); drawItems(info); drawProjects(info); }
     if (window.Game) window.Game.update(App.st);
   }
   App.refreshInsel = refreshInsel;
@@ -478,6 +501,7 @@
     const st = App.st, nb = st.nextBuild;
     const scene = window.Game ? window.Game.scene() : 'insel';
     if (scene === 'himmel') return 'Wir sind ganz oben! Tipp auf den Wolkenlift, um zurückzufliegen.';
+    if (scene === 'pilz' || scene === 'sand' || scene === 'vulkan') return 'Schön hier! Tipp aufs Luftschiff, wenn du nach Hause willst.';
     if (scene === 'hoehle') return st.field.chests || st.field.key ? 'Da glitzert etwas! Tipp drauf, dann laufe ich hin.' : 'Hier ist gerade nichts. Tipp auf «Ausgang», um zurückzugehen.';
     if ((st.field.holz || 0) + (st.field.stein || 0) > 0) return 'Da liegt Material herum! Tipp drauf, dann sammle ich es ein.';
     if (st.built.hoehle && (st.field.chests || st.field.key)) return 'Funkel hat etwas in der Höhle gefunden! Tipp auf den Höhleneingang.';
@@ -521,7 +545,7 @@
       if (!hadCel) confetti();
     }
     if (u.sheet) drawCards(root);
-    if (u.panel) drawItems(root);
+    if (u.panel) { drawItems(root); drawSeaMap(); }
     if (u.player) window.TQTraining.afterPlayer();
   }
 
@@ -533,7 +557,8 @@
   App.openPanel = openPanel;
   function panelHtml() {
     const p = App.ui.panel, st = App.st;
-    const tabs = '<div class="tabs" role="tablist"><button role="tab" aria-selected="' + (p.kind === 'vorrat') + '" data-act="panel" data-kind="vorrat">Vorratskammer</button><button role="tab" aria-selected="' + (p.kind === 'werkbank') + '" data-act="panel" data-kind="werkbank">Werkbank</button></div>';
+    const tabs = '<div class="tabs" role="tablist"><button role="tab" aria-selected="' + (p.kind === 'vorrat') + '" data-act="panel" data-kind="vorrat">Vorrat</button><button role="tab" aria-selected="' + (p.kind === 'werkbank') + '" data-act="panel" data-kind="werkbank">Werkbank</button>' +
+      (st.bau && st.bau.on ? '<button role="tab" aria-selected="' + (p.kind === 'karte') + '" data-act="panel" data-kind="karte">Seekarte</button>' : '') + '</div>';
     let body = '';
     if (p.kind === 'vorrat') {
       const inv = inventory();
@@ -547,10 +572,12 @@
       const f = st.field;
       if (f.holz || f.stein) body += '<div class="banner teal small"><div>Auf der Insel liegen noch ' + [f.holz ? f.holz + ' Holz' : '', f.stein ? f.stein + ' Stein' : ''].filter(Boolean).join(' und ') + '. Lauf hin und tippe drauf.</div></div>';
       if (f.chests || f.key) body += '<div class="banner violet small"><div>In der Leuchtgrotte warten ' + [f.chests ? f.chests + (f.chests === 1 ? ' Truhe' : ' Truhen') : '', f.key ? 'der Kristall-Schlüssel' : ''].filter(Boolean).join(' und ') + '.</div></div>';
+    } else if (p.kind === 'karte') {
+      body += seaMapHtml();
     } else {
       body += werkbankHtml();
     }
-    return '<div class="full" role="dialog" aria-modal="true" aria-label="' + (p.kind === 'vorrat' ? 'Vorratskammer' : 'Werkbank') + '"><div class="full-head"><button class="icon-btn" data-act="panel-close" aria-label="Schliessen">' + icon('close', 18) + '</button><div class="grow">' + tabs + '</div></div>' +
+    return '<div class="full" role="dialog" aria-modal="true" aria-label="' + (p.kind === 'vorrat' ? 'Vorratskammer' : p.kind === 'karte' ? 'Seekarte' : 'Werkbank') + '"><div class="full-head"><button class="icon-btn" data-act="panel-close" aria-label="Schliessen">' + icon('close', 18) + '</button><div class="grow">' + tabs + '</div></div>' +
       '<div class="full-body">' + body + '</div></div>';
   }
   function gridUse(grid) { const u = { holz: 0, stein: 0 }; grid.forEach((g) => { if (g) u[g] += E.SLOT_UNITS[g]; }); return u; }
@@ -788,6 +815,11 @@
       '<button class="game-zoom" data-act="zoom" aria-label="' + (near ? 'Ganze Insel zeigen' : 'Näher heran') + '">' + icon(near ? 'minus' : 'plus', 20) + '</button></div>' +
       '<p class="tiny dim" style="margin-top:-4px">' + (near ? 'Ziehe mit dem Finger, um die Insel zu verschieben.' : 'Tippe auf die Insel, um ' + esc(st.settings.heroName) + ' zu bewegen. Mit + kommst du näher heran.') + '</p>';
     h += '<div id="insel-info">' + inselInfo() + '</div>';
+    if (st.bau && st.bau.on) {
+      h += '<div class="sec-h">Bauprojekte</div><section class="blk stack">' + st.bau.projects.map((p) => '<div class="row between small"><span class="row" style="gap:6px">' + (p.done ? '<span style="color:var(--leaf)">' + icon('check', 16) + '</span>' : '') + esc(p.name) + '</span><span class="' + (p.available && !p.done ? '' : 'muted') + '">' +
+        (p.done ? 'fertig' : p.available ? p.placed + ' / ' + p.total + ' Blöcke' : p.timeOk ? 'Insel erweitern' : 'ab ' + fmtDayLong(p.from)) + '</span></div>').join('') +
+        '<p class="tiny dim">Jeden Montag kommt ein neues Bauprojekt dazu. Offene Projekte laufen nicht weg.</p></section>';
+    }
     h += '<div class="row between"><div class="sec-h">Dein Weg</div><button class="btn sm ghost" data-act="guide">' + icon('help', 16) + ' So geht\'s</button></div>';
     h += '<section class="blk stack">' + roadmap() + '</section>';
     h += '<div class="sec-h">Deine Helfer</div><div class="cards">';
@@ -806,13 +838,14 @@
     h += '</div></div>';
     return h;
   }
-  const RES_NAME = { holz: 'Holz', stein: 'Stein', kristall: 'Kristall', leiter: 'Leiter', stuetzbogen: 'Stützbogen', bruecke: 'Brücke', schluessel: 'Kristall-Schlüssel', truhe: 'Truhe' };
+  const RES_NAME = { kompass: 'Kompass', holz: 'Holz', stein: 'Stein', kristall: 'Kristall', leiter: 'Leiter', stuetzbogen: 'Stützbogen', bruecke: 'Brücke', schluessel: 'Kristall-Schlüssel', truhe: 'Truhe' };
   App.RES_NAME = RES_NAME;
   function inventory() {
     const st = App.st, out = [];
     ['holz', 'stein', 'kristall'].forEach((id) => out.push({ id, n: st[id] || 0 }));
     ['leiter', 'stuetzbogen', 'bruecke'].forEach((id) => { if (st.items[id]) out.push({ id, n: st.items[id] }); });
     if (st.keyHave) out.push({ id: 'schluessel', n: 1 });
+    if (st.bau && st.bau.on && st.bau.airship) out.push({ id: 'kompass', n: st.bau.compass });
     return out;
   }
   App.inventory = inventory;
@@ -829,14 +862,156 @@
     const scene = window.Game ? window.Game.scene() : 'insel';
     const sleeping = window.Game && window.Game.phase() === 'nacht';
     if (islandLeft() <= 0) h += '<div class="banner violet">' + icon('clock', 20) + '<div class="small">Die Inselzeit für heute ist vorbei (' + Math.round(islandLimitSec() / 60) + ' Minuten). Dein Material wartet bis morgen. Quests und Training gehen trotzdem.</div></div>';
+    const bau = st.bau || {};
+    const isle = scene === 'pilz' || scene === 'sand' || scene === 'vulkan';
+    const canBuild = bau.on && scene === 'insel' && !sleeping && islandLeft() > 0;
+    if (App.ui.build && canBuild) return buildBar();
     h += '<div class="row">' + (scene === 'hoehle'
       ? '<button class="btn grow" data-act="cave-leave">' + icon('back', 18) + ' Höhle verlassen</button>'
-      : '<button class="btn grow" data-act="panel" data-kind="vorrat">' + icon('chest', 18) + ' Vorrat</button><button class="btn grow" data-act="panel" data-kind="werkbank">' + icon('gear', 18) + ' Werkbank</button>') + '</div>';
+      : isle ? '<button class="btn grow" data-act="cave-leave">' + icon('back', 18) + ' Mit dem Luftschiff nach Hause</button>'
+        : '<button class="btn grow" data-act="panel" data-kind="vorrat">' + icon('chest', 18) + ' Vorrat</button><button class="btn grow" data-act="panel" data-kind="werkbank">' + icon('gear', 18) + ' Werkbank</button>' +
+          (bau.on ? '<button class="btn teal grow" data-act="build-on"' + (canBuild ? '' : ' aria-disabled="true"') + '>' + icon('plus', 18) + ' Bauen</button>' : '')) + '</div>';
+    if (isle) {
+      const isl = bau.islands.find((i) => i.id === scene);
+      h += '<div class="banner teal">' + icon('star', 20) + '<div class="small"><b>' + esc(isl.name) + '.</b> ' + esc(isl.text) + (isl.gift ? '' : ' Hier wartet ein Geschenk: Tipp auf die Truhe.') + '</div></div>';
+    }
+    if (bau.on && scene === 'insel' && !sleeping) h += projectCard(false);
     if (sleeping) h += '<div class="banner violet">' + icon('moon', 20) + '<div class="small">Nachtruhe: Alle schlafen im Haus. Ab ' + esc(st.settings.sleepTo || '06:00') + ' Uhr geht das Spiel weiter. Gute Nacht!</div></div>';
     else if ((st.field.holz || 0) + (st.field.stein || 0) > 0 && scene === 'insel') h += '<div class="banner teal">' + icon('wood', 20) + '<div class="small">Auf der Insel liegen ' + [st.field.holz ? st.field.holz + ' Holz' : '', st.field.stein ? st.field.stein + ' Stein' : ''].filter(Boolean).join(' und ') + '. Tipp drauf, dann sammelt ' + esc(st.settings.heroName) + ' es ein.</div></div>';
     h += goalCard();
     return h;
   }
+  /* ---------- Freies Bauen: Bauleiste, Wochen-Bauprojekt, Seekarte ---------- */
+  const costLabel = (cost) => Object.keys(cost).filter((r) => cost[r]).map((r) => cost[r] + ' ' + RES_NAME[r]).join(' + ');
+  function buildBar() {
+    const st = App.st, bau = st.bau, b = App.ui.build;
+    const isl = (id) => (E.ISLANDS.find((i) => i.id === id) || {}).name;
+    let h = '<section class="blk stack buildbar" aria-label="Bau-Modus"><div class="row between" style="gap:8px">' +
+      '<div class="seg" role="group" aria-label="Setzen oder abbauen"><button data-act="build-mode" data-m="set" aria-pressed="' + (b.mode === 'set') + '">Setzen</button><button data-act="build-mode" data-m="del" aria-pressed="' + (b.mode === 'del') + '">Abbauen</button></div>' +
+      '<button class="btn sm gold" data-act="build-off">Fertig</button></div>' +
+      '<div class="palette" role="group" aria-label="Bausteine">' + bau.blocks.map((x) =>
+        '<button class="pal' + (b.block === x.id && b.mode === 'set' ? ' on' : '') + (x.open ? '' : ' locked') + '" data-act="build-block" data-id="' + x.id + '" aria-pressed="' + (b.block === x.id) + '"' + (x.open ? '' : ' aria-disabled="true"') + ' aria-label="' + esc(x.name) + (x.open ? ', ' + esc(costLabel(x.cost)) : ', gesperrt') + '">' +
+        '<canvas data-item="block:' + x.id + '" aria-hidden="true"></canvas><b>' + esc(x.name) + '</b><small' + (x.open && !x.can ? ' class="short"' : '') + '>' + (x.open ? esc(costLabel(x.cost)) : esc(isl(x.island))) + '</small></button>').join('') + '</div>' +
+      '<p class="tiny dim">' + (b.mode === 'del' ? 'Tippe auf einen gebauten Block. Er kommt zurück in den Vorrat.' : 'Tippe auf einen Platz mit weissem Rahmen. Jeder Tipp setzt einen Block obendrauf (bis ' + bau.maxZ + ' hoch).') +
+      ' Vorrat: ' + st.holz + ' Holz · ' + st.stein + ' Stein · ' + st.kristall + ' Kristall</p></section>';
+    h += projectCard(true);
+    if (bau.expandNext) {
+      const ex = bau.expandNext;
+      h += '<section class="blk stack"><div class="row between wrap"><div class="grow"><div class="h3">Inselrand erweitern</div><div class="tiny muted">Die Insel wächst nach vorne auf ' + ex.n + ' × ' + ex.n + ' Felder. Kosten: ' + esc(costLabel(ex.cost)) + '.</div></div>' +
+        '<button class="btn sm' + (ex.can ? ' teal' : '') + '" data-act="expand"' + (ex.can ? '' : ' aria-disabled="true"') + '>Erweitern</button></div></section>';
+    }
+    return h;
+  }
+  function projectCard(inBuild) {
+    const bau = App.st.bau;
+    const p = bau.projectNow;
+    if (!p) {
+      const next = bau.projects.find((x) => !x.done);
+      if (!next) return inBuild ? '' : '<section class="blk stack"><div class="h3">Alle Bauprojekte fertig!</div><p class="small muted">Baue frei weiter, so viel du willst.</p></section>';
+      return inBuild ? '' : '<section class="blk stack"><div class="h3">Nächstes Bauprojekt</div><p class="small muted">' + esc(next.name) + ' kommt am ' + fmtDayLong(next.from) + '.</p></section>';
+    }
+    const rows = Object.keys(p.cost).map((r) => {
+      const need = p.cost[r], left = p.rest[r] || 0;
+      return '<div class="row between small"><span>' + RES_NAME[r] + '</span><span class="num">' + (need - left) + ' / ' + need + '</span></div><div class="meter"><i style="width:' + Math.round(((need - left) / need) * 100) + '%"></i></div>';
+    }).join('');
+    const days = 7 - E.diffDays(E.weekStart(App.st.today), App.st.today);
+    const late = p.from < E.weekStart(App.st.today);
+    const blockedSize = !p.sizeOk;
+    let btn = '';
+    if (blockedSize) btn = '<p class="small" style="color:var(--gold)">Dafür muss die Insel zuerst grösser werden (Inselrand erweitern).</p>';
+    else if (!inBuild) btn = '<button class="btn teal block" data-act="build-on" data-proj="1">' + icon('plus', 18) + ' Weiterbauen</button>';
+    else btn = '<button class="btn gold block" data-act="build-auto">Fehlende Blöcke setzen</button>';
+    return '<section class="blk stack project"><div class="row between"><span class="tiny muted">' + (late ? 'Bauprojekt' : 'Projekt der Woche') + '</span><span class="badge violet">' + (late ? 'offen' : 'noch ' + days + (days === 1 ? ' Tag' : ' Tage')) + '</span></div>' +
+      '<div class="row" style="align-items:flex-start;gap:12px"><canvas class="proj-pic" data-proj="' + p.id + '" aria-hidden="true"></canvas><div class="grow stack" style="gap:4px"><div class="h3">' + esc(p.name) + '</div><p class="small muted">' + esc(p.text) + '</p>' +
+      '<p class="tiny dim">' + p.placed + ' von ' + p.total + ' Blöcken · Belohnung +' + p.reward.kristall + ' Kristall</p></div></div>' + rows + btn + '</section>';
+  }
+  // Kleines Bild eines Bauplans (fertige Blöcke voll, fehlende durchsichtig)
+  function drawProjects(el) {
+    $$('canvas[data-proj]', el).forEach((cv) => {
+      const p = App.st.bau.projects.find((x) => x.id === cv.dataset.proj);
+      if (!p) return;
+      const w = cv.clientWidth || 80, h = cv.clientHeight || 80, dpr = Math.min(3, window.devicePixelRatio || 1);
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = false; g.clearRect(0, 0, w, h);
+      const bl = p.blueprint;
+      const xs = bl.map((c) => c[0] - c[1]), ys = bl.map((c) => c[0] + c[1]), zs = bl.map((c) => c[2]);
+      const spanX = Math.max(...xs) - Math.min(...xs) + 2, spanY = (Math.max(...ys) - Math.min(...ys)) / 2 + (Math.max(...zs) - Math.min(...zs)) + 2;
+      const W = Math.min(w / (spanX / 2 + 0.5) , h / (spanY / 2 + 0.6), 22);
+      const minX = Math.min(...xs), minY = Math.min(...ys), maxZ = Math.max(...zs);
+      const miss = {}; p.missing.forEach((c) => { miss[c.join(',')] = 1; });
+      const ox = (w - (spanX / 2) * W) / 2, oy = (h - spanY / 2 * W) / 2;
+      bl.slice().sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[2] - b[2]).forEach((c) => {
+        const x = ox + ((c[0] - c[1]) - minX) * W / 2, y = oy + ((c[0] + c[1]) - minY) * W / 4 + (maxZ - c[2]) * W / 2;
+        window.World.cube(g, x, y, W, c[3], miss[c.join(',')] ? 0.25 : 1);
+      });
+    });
+  }
+  App.drawProjects = drawProjects;
+  function autoPlaceList() {
+    const st = App.st, p = st.bau.projectNow;
+    if (!p) return [];
+    const have = { holz: st.holz, stein: st.stein, kristall: st.kristall };
+    const done = {}; p.blueprint.forEach((c) => { if (!p.missing.some((m) => m.join(',') === c.join(','))) done[c[0] + ',' + c[1] + ',' + c[2]] = 1; });
+    const out = [];
+    p.missing.slice().sort((a, b) => a[2] - b[2]).forEach((c) => {
+      const below = c[0] + ',' + c[1] + ',' + (c[2] - 1);
+      const inPlan = p.blueprint.some((x) => x[0] === c[0] && x[1] === c[1] && x[2] === c[2] - 1);
+      if (inPlan && !done[below]) return;
+      const cost = E.BLOCK[c[3]].cost;
+      if (Object.keys(cost).some((r) => (have[r] || 0) < cost[r])) return;
+      Object.keys(cost).forEach((r) => { have[r] -= cost[r]; });
+      done[c[0] + ',' + c[1] + ',' + c[2]] = 1;
+      out.push(c);
+    });
+    return out;
+  }
+  function seaMapHtml() {
+    const st = App.st, bau = st.bau;
+    let h = '<canvas class="seamap" id="seamap" role="img" aria-label="Seekarte mit Startinsel und neuen Inseln"></canvas>';
+    if (!bau.airship) return h + '<div class="banner violet"><div class="small">Für Reisen brauchst du das Luftschiff. Baue zuerst das Projekt «Anlegestelle mit Luftschiff».</div></div>';
+    h += '<div class="row between"><div class="row" style="gap:8px"><span class="slot"><canvas data-item="kompass" aria-hidden="true"></canvas><b class="num">' + bau.compass + '</b></span><span class="small">' + (bau.compass === 1 ? '1 Kompass' : bau.compass + ' Kompasse') + '</span></div><span class="tiny dim">Jeder Boss-Sieg bringt einen Kompass.</span></div>';
+    bau.islands.forEach((i) => {
+      if (i.discovered) h += '<section class="blk row between"><div class="grow"><div class="h3">' + esc(i.name) + '</div><div class="tiny muted">' + esc(i.residentName) + ' wohnt hier.' + (i.gift ? '' : ' Ein Geschenk wartet!') + '</div></div><button class="btn sm teal" data-act="fly" data-id="' + i.id + '">Hinfliegen</button></section>';
+      else if (i.next) h += '<section class="blk stack gold"><div class="h3">Unbekannte Insel</div><p class="small muted">Mit einem Kompass findet das Luftschiff den Weg.</p>' +
+        (bau.compass > 0 ? '<button class="btn gold block" data-act="discover" data-id="' + i.id + '">Entdecken · 1 Kompass</button>' : '<p class="small" style="color:var(--gold)">Der nächste Kompass kommt mit dem nächsten Boss-Sieg.</p>') + '</section>';
+      else h += '<section class="blk row" style="opacity:.6"><div class="grow"><div class="h3">???</div><div class="tiny muted">Noch weiter draussen im Nebel.</div></div></section>';
+    });
+    return h;
+  }
+  function drawSeaMap() {
+    const cv = $('#seamap');
+    if (!cv) return;
+    const bau = App.st.bau;
+    const w = cv.clientWidth || 340, h = cv.clientHeight || 210, dpr = Math.min(3, window.devicePixelRatio || 1);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = false;
+    g.fillStyle = '#2F6FA6'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#3A86C4'; for (let i = 0; i < 40; i++) g.fillRect((i * 97) % w, (i * 53) % h, 6, 2);
+    const isle = (cx, cy, top, extra, known, size) => {
+      const W = size || 14, list = [];
+      for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) list.push([x, y, 0, top], [x, y, -1, known ? 'dirt' : 'stoneDark']);
+      list.push([1, 1, -2, known ? 'stone' : 'stoneDark']);
+      (extra || []).forEach((e) => list.push(e));
+      list.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[2] - b[2]).forEach((c) => window.World.cube(g, cx - W / 2 + (c[0] - c[1]) * W / 2, cy - W + (c[0] + c[1]) * W / 4 - c[2] * W / 2, W, known ? c[3] : 'stoneDark', known ? 1 : 0.55));
+    };
+    const L = (t, x, y, c) => window.World.label(g, t, x, y, c || '#FFFFFF', 'center');
+    const P = { home: [w * 0.2, h * 0.6], pilz: [w * 0.5, h * 0.42], sand: [w * 0.8, h * 0.28], vulkan: [w * 0.76, h * 0.78] };
+    g.strokeStyle = '#FFD166'; g.lineWidth = 2; g.setLineDash([4, 4]);
+    let prev = P.home;
+    bau.islands.forEach((i) => { if (!i.discovered) return; g.beginPath(); g.moveTo(prev[0], prev[1]); g.lineTo(P[i.id][0], P[i.id][1]); g.stroke(); prev = P[i.id]; });
+    g.setLineDash([]);
+    isle(P.home[0], P.home[1], 'grass', [[0, 0, 1, 'leaves'], [2, 1, 1, 'roof']], true, 24);
+    L('Startinsel', P.home[0], P.home[1] + 22);
+    const ex = { pilz: [[1, 1, 1, 'mushStem'], [1, 1, 2, 'mushRed']], sand: [[0, 2, 1, 'cactus'], [2, 0, 1, 'sandstone']], vulkan: [[0, 0, 1, 'basalt'], [0, 0, 2, 'lavaPool']] };
+    const top = { pilz: 'flowers', sand: 'sand', vulkan: 'basalt' };
+    bau.islands.forEach((i) => {
+      const k = !!i.discovered, p = P[i.id];
+      isle(p[0], p[1], top[i.id], k ? ex[i.id] : [], k, 20);
+      L(k ? i.name : (i.next ? '? · Kompass' : '?'), p[0], p[1] + 18, k ? '#FFFFFF' : i.next ? '#FFD166' : '#9AA3C7');
+    });
+  }
+  App.drawSeaMap = drawSeaMap;
+
   function goalCard() {
     const st = App.st, nb = st.nextBuild;
     if (!nb) return '<section class="blk gold stack"><div class="h3">Alle Inseln entdeckt!</div><p class="small muted">Die Challenge ist geschafft. Wispel fliegt dich jederzeit zur Himmelsinsel, und der Sturm-Golem kommt weiterhin jede Woche.</p><button class="btn block" data-act="game-go" data-obj="wispel">Zu Wispel laufen</button></section>';
@@ -1040,6 +1215,7 @@
       step(4, 'Herstellen und bauen', 'In der Werkbank legst du Holz oder Stein nach Rezept ins Raster. So entstehen Leiter und Stützbogen. Dann baust du sie an der leuchtenden Stelle am Berg an. Später fliegst du zur Kristallinsel.', cv('kiesel', 'stone')) +
       step(5, 'Helfer sammeln', 'Jedes neue Gebiet bringt einen Helfer. Moosling bringt Holz, Kiesel Stein, Funkel findet Truhen und den Kristall-Schlüssel. Helfer werden stärker nach einer 7-Tage-Serie und nach einem Boss-Sieg.', cv('moosling', 'leaves')) +
       step(6, 'Wochen-Boss', 'Jeden Montag kommt der Sturm-Golem. Jede Quest macht Schaden, jeder Helfer +1 dazu. Besiegst du ihn, gibt es Beute.', cv('golem', 'cloud')) +
+      (App.st.bau && App.st.bau.on ? step(7, 'Frei bauen und Inseln entdecken', 'Mit «Bauen» setzt du Blöcke aus deinem Vorrat, wo du willst, und baust das Projekt der Woche. Mit dem Luftschiff und einem Kompass (jeder Boss-Sieg bringt einen) entdeckst du neue Inseln mit neuen Bausteinen.', cv('sporli', 'flowers')) : '') +
       step(7, 'Serie und Schutzschilde', 'Ein Serien-Tag ist geschafft, wenn du mindestens die Hälfte der Tagespunkte holst. Alle 7 Serien-Tage gibt es ein Schild für einen verpassten Tag. Nach einem verpassten Tag zählt die erste Quest doppelt.', cv('funkel', 'caveLit')) +
       '<div class="banner teal">' + icon('sun', 20) + '<div class="small">Trockene Nächte werden gefeiert. Nasse Nächte nehmen dir nie etwas weg.</div></div>' +
       (App.device.demo ? '<div class="banner violet">' + icon('clock', 20) + '<div class="small">In der Demo kannst du oben mit «Zeit &amp; Demo» ganze Tage erledigen und vorspulen.</div></div>' : '') +
@@ -1340,6 +1516,45 @@
   };
 
   A['cave-leave'] = () => { if (window.Game) window.Game.leave(); };
+  A['build-on'] = () => {
+    if (islandLeft() <= 0) { toast('Die Inselzeit für heute ist vorbei. Morgen geht es weiter!'); return; }
+    if (window.Game && window.Game.phase() === 'nacht') { toast('Nachtruhe: Gebaut wird ab dem Morgen.'); return; }
+    if (window.Game && window.Game.scene() !== 'insel') window.Game.leave();
+    App.ui.build = App.ui.build || { mode: 'set', block: 'planks' };
+    if (window.Game) window.Game.setBuild(App.ui.build);
+    refreshInsel();
+    const c = $('#game'); if (c && c.scrollIntoView) try { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { /* ignore */ }
+  };
+  A['build-off'] = () => { App.ui.build = null; if (window.Game) window.Game.setBuild(null); refreshInsel(); };
+  A['build-mode'] = (d) => { App.ui.build.mode = d.m; window.Game.setBuild(App.ui.build); refreshInsel(); };
+  A['build-block'] = (d) => {
+    const b = App.st.bau.blocks.find((x) => x.id === d.id);
+    if (!b) return;
+    if (!b.open) { toast(b.name + ' gibt es erst nach dem Entdecken der ' + (E.ISLANDS.find((i) => i.id === b.island) || {}).name + '.'); return; }
+    App.ui.build.block = d.id; App.ui.build.mode = 'set'; window.Game.setBuild(App.ui.build); refreshInsel();
+  };
+  A['build-auto'] = () => {
+    const list = autoPlaceList();
+    if (!list.length) { toast('Dafür fehlt dir gerade Material. Sammle mit Quests weiter.'); return; }
+    addEvent({ type: 'place', b: list });
+    toast(list.length + (list.length === 1 ? ' Block' : ' Blöcke') + ' gesetzt');
+    refreshInsel(); renderOverlays();
+  };
+  A.expand = () => {
+    const ex = App.st.bau.expandNext;
+    if (!ex) return;
+    if (!ex.can) { toast('Dafür brauchst du ' + costLabel(ex.cost) + '.'); return; }
+    addEvent({ type: 'expand' });
+    refreshInsel();
+  };
+  A.discover = (d) => {
+    const before = App.st.bau.islands.find((i) => i.id === d.id);
+    addEvent({ type: 'discover', island: d.id });
+    const now2 = App.st.bau.islands.find((i) => i.id === d.id);
+    if (!before.discovered && now2.discovered) { App.ui.panel = null; App.ui.build = null; if (window.Game) { window.Game.update(App.st); window.Game.travel(d.id); } refreshInsel(); }
+    renderOverlays();
+  };
+  A.fly = (d) => { App.ui.panel = null; App.ui.build = null; if (window.Game) window.Game.travel(d.id); renderOverlays(); refreshInsel(); };
   A.zoom = () => { if (!window.Game) return; window.Game.toggleZoom(); render(); };
   A['island-reset'] = () => { App.ui.islandSec = 0; App.ui.islandDay = App.st.today; savePrefs({ islandTime: { day: App.st.today, sec: 0 } }); App.ui.sheet = null; render(); toast('Inselzeit zurückgesetzt'); };
   A['wb-recipe'] = (d) => { const p = App.ui.panel; p.recipe = p.recipe === d.id ? null : d.id; const r = E.RECIPES.find((x) => x.id === d.id); if (p.recipe && r) p.hand = r.key[Object.keys(r.key)[0]]; renderOverlays(); };

@@ -50,7 +50,7 @@ create table if not exists public.events (
 );
 alter table public.events drop constraint if exists events_type_check;
 alter table public.events add constraint events_type_check
-  check (type in ('quest', 'night', 'build', 'reward', 'training', 'note', 'collect', 'craft', 'attack'));
+  check (type in ('quest', 'night', 'build', 'reward', 'training', 'note', 'collect', 'craft', 'attack', 'place', 'unplace', 'expand', 'discover'));
 create index if not exists events_family_day on public.events (family_id, day);
 
 -- ---------- Hilfsfunktionen ----------
@@ -177,12 +177,13 @@ create policy prefs_read  on public.prefs for select to authenticated using (fam
 create policy prefs_write on public.prefs for insert to authenticated with check (family_id = public.my_family());
 create policy prefs_upd   on public.prefs for update to authenticated using (family_id = public.my_family());
 
--- Tagebuch: alle lesen; Kind schreibt Quests, Nächte, Bauen, Training, Sammeln, Herstellen, Boss-Schläge;
+-- Tagebuch: alle lesen; Kind schreibt Quests, Nächte, Bauen, Training, Sammeln, Herstellen, Boss-Schläge,
+-- freies Bauen (place/unplace/expand) und Inseln entdecken (discover);
 -- Belohnungen und Notizen nur Eltern
 create policy ev_read on public.events for select to authenticated using (family_id = public.my_family());
 create policy ev_insert on public.events for insert to authenticated with check (
   family_id = public.my_family() and user_id = auth.uid()
-  and (public.is_parent() or type in ('quest', 'night', 'build', 'training', 'collect', 'craft', 'attack'))
+  and (public.is_parent() or type in ('quest', 'night', 'build', 'training', 'collect', 'craft', 'attack', 'place', 'unplace', 'expand', 'discover'))
 );
 -- Löschen: Eltern alles; Kind nur eigene Einträge der letzten 10 Minuten («Rückgängig»)
 create policy ev_delete on public.events for delete to authenticated using (
